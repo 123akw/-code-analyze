@@ -119,9 +119,9 @@ def test_read_file_ranges_limits_and_odd_inputs(project_root):
 def test_search(project_root):
     (project_root / "sub").mkdir()
     (project_root / "sub" / "b.ts").write_text("const y = notify(1)\nconst z = 2\n")
-    assert tool_search(project_root, r"notify\(") == "sub/b.ts:1:const y = notify(1)"
+    assert tool_search(project_root, "notify(") == "sub/b.ts:1:const y = notify(1)"       # 按文字找，不是正则
     assert tool_search(project_root, "x = 1", "**/*.ts") == "没有找到"
-    assert "正则" in tool_search(project_root, "(")
+    assert tool_search(project_root, "") == "要搜什么？给一个词"
     (project_root / "many.py").write_text("hit\n" * 80)
     assert len(tool_search(project_root, "hit").splitlines()) == 51                # 50 条加一行说明
 

@@ -80,7 +80,18 @@ def duplicate_ratios(files: list[SourceFile], window: int = 6) -> dict[str, floa
     return ratios
 
 
+def is_shallow(root: Path) -> bool:
+    """浅克隆：提交历史不全，数出来的修改次数不可信。"""
+    try:
+        r = subprocess.run(["git", "-C", str(root), "rev-parse", "--is-shallow-repository"], capture_output=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return r.returncode == 0 and r.stdout.strip() == b"true"
+
+
 def churn_counts(root: Path, days: int) -> dict[str, int] | None:
+    if is_shallow(root):
+        return None
     cmd = ["git", "-C", str(root), "-c", "core.quotepath=false", "log", "--relative", f"--since={days}.days", "--name-only", "--format="]
     try:
         r = subprocess.run(cmd, capture_output=True, timeout=120)

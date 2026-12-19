@@ -78,9 +78,24 @@ def fingerprint(item: str, file: str, function: str) -> str:
     return hashlib.sha1(f"{item}|{file}|{function}".encode("utf-8")).hexdigest()[:12]
 
 
-def function_at(funcs: tuple[Func, ...], line: int) -> str:
+def _holding(funcs: tuple[Func, ...], line: int) -> Func | None:
     holding = [f for f in funcs if f.start <= line <= f.end]
-    return min(holding, key=lambda f: (f.end - f.start, f.start)).name if holding else "<module>"
+    return min(holding, key=lambda f: (f.end - f.start, f.start)) if holding else None
+
+
+def function_at(funcs: tuple[Func, ...], line: int) -> str:
+    f = _holding(funcs, line)
+    return f.name if f else "<module>"
+
+
+def function_key_at(funcs: tuple[Func, ...], line: int) -> str:
+    """算指纹用的函数名。文件里有几个同名函数（两个类各有一个 run、几个匿名回调）时，
+    从第二个起带上序号，免得它们的发现并成一条；名字独一份的不变。"""
+    f = _holding(funcs, line)
+    if f is None:
+        return "<module>"
+    nth = sorted({g.start for g in funcs if g.name == f.name}).index(f.start)
+    return f.name if nth == 0 else f"{f.name}#{nth + 1}"
 
 
 def _one(raw: object, chunk: Chunk, lines: list[str], funcs: tuple[Func, ...], items: dict[str, Item]) -> Finding | None:
@@ -101,7 +116,7 @@ def _one(raw: object, chunk: Chunk, lines: list[str], funcs: tuple[Func, ...], i
         return None
     function = function_at(funcs, line)
     return Finding(
-        fingerprint=fingerprint(item.id, path, function), item=item.id, layer=item.layer, severity=raw["severity"],
+        fingerprint=fingerprint(item.id, path, function_key_at(funcs, line)), item=item.id, layer=item.layer, severity=raw["severity"],
         file=path, line=line, function=function, quote=lines[line - 1].strip(), title=raw["title"].strip(),
         how=raw["how"].strip(), first_seen_by=raw["first_seen_by"], fix=raw["fix"].strip(), case=item.case)
 

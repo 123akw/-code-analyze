@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import fnmatch
+import http.client
 import json
 import os
-import re
 import socket
+import subprocess
 import time
 import urllib.error
 import urllib.request
@@ -11,13 +13,17 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from code_analyze.backend import BackendError, extract_json
-from code_analyze.files import _glob_re
+from code_analyze.files import _git_paths, _glob_re, language_of
 
 __all__ = ["ApiBackend", "extract_json", "tool_read_file", "tool_search"]
 
 MAX_READ_LINES = 400
 MAX_HITS = 50
 MAX_SEARCH_BYTES = 1_000_000
+MAX_LINE_CHARS = 500
+# 看名字就像放密钥的文件：不读、不搜，不管 git 有没有忽略它
+SECRET_NAMES = ("*.pem", "*.key", "*.p12", "*.pfx", "*.jks", "*.keystore", "id_rsa*", "id_dsa*", "id_ecdsa*", "id_ed25519*", "*.env", "env.*")
+SECRET_WORDS = ("secret", "credential", "password", "passwd", "apikey", "api_key", "private_key")
 SKIP_DIRS = {"node_modules", "__pycache__"}
 
 SYSTEM = "你是一个只读的代码审查助手。需要看代码时用 read_file 和 search 两个工具，它们只能读这个项目里的文件。"
@@ -29,9 +35,9 @@ TOOLS = [
             "start": {"type": "integer", "description": "从第几行开始，缺省 1"},
             "end": {"type": "integer", "description": "读到第几行"}}}}},
     {"type": "function", "function": {
-        "name": "search", "description": f"用正则在项目里搜索，返回「路径:行号:内容」，最多 {MAX_HITS} 条。",
+        "name": "search", "description": f"在项目里按文字搜索（不是正则，区分大小写），返回「路径:行号:内容」，最多 {MAX_HITS} 条。",
         "parameters": {"type": "object", "required": ["pattern"], "properties": {
-            "pattern": {"type": "string", "description": "正则表达式"},
+            "pattern": {"type": "string", "description": "要找的文字；想找几个词中的任意一个，用 | 分开，如 notify(|send_alert("},
             "glob": {"type": "string", "description": "只搜匹配的路径，如 **/*.py"}}}}},
 ]
 
@@ -50,6 +56,21 @@ def _inside(root: Path, path: str) -> Path | str:
     return real
 
 
+def _looks_secret(rel: str) -> bool:
+    name = rel.rsplit("/", 1)[-1].lower()
+    if any(fnmatch.fnmatchcase(name, pat) for pat in SECRET_NAMES):
+        return True
+    return language_of(rel) is None and any(word in name for word in SECRET_WORDS)     # 源码文件不按名字拦
+
+
+def _git_ignored(root: Path, rel: str) -> bool:
+    try:
+        r = subprocess.run(["git", "-C", str(root), "check-ignore", "-q", "--", rel], capture_output=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return r.returncode == 0
+
+
 def tool_read_file(root: Path, path: str, start: int = 1, end: int | None = None) -> str:
     real = _inside(root, path)
     if isinstance(real, str):
@@ -58,13 +79,24 @@ def tool_read_file(root: Path, path: str, start: int = 1, end: int | None = None
         return "这是一个目录，不是文件"
     if not real.is_file():
         return "没有这个文件"
+    real_root = Path(root).resolve()
+    rel = real.relative_to(real_root).as_posix()
+    if _looks_secret(rel):
+        return "这个文件看起来是放密钥的，不读"
+    if _git_ignored(real_root, rel):
+        return "这个文件被 git 忽略了，不读"
     try:
+        if real.stat().st_size > MAX_SEARCH_BYTES:
+            return "这个文件太大了，不读"
         data = real.read_bytes()
     except OSError:
         return "这个文件读不了"
     if b"\0" in data[:8192]:
         return "这不是文本文件"
-    lines = data.decode("utf-8", errors="replace").splitlines()
+    lines = [line if len(line) <= MAX_LINE_CHARS else line[:MAX_LINE_CHARS] + "…（这一行太长，后面省略）"
+             for line in data.decode("utf-8", errors="replace").split("\n")]
+    if lines and lines[-1] == "":
+        lines.pop()                 # 和引擎别处数行的办法一致：按 \n 分
     try:
         first = max(1, int(start))
         last = len(lines) if end is None else min(len(lines), int(end))
@@ -78,33 +110,37 @@ def tool_read_file(root: Path, path: str, start: int = 1, end: int | None = None
 
 
 def tool_search(root: Path, pattern: str, glob: str = "**/*") -> str:
-    try:
-        rx = re.compile(str(pattern))
-    except re.error:
-        return "正则写得不对"
+    # 当普通文字找，不当正则：模型给的正则没法限时，一个写坏的就能把整次深查卡死
+    words = [w for w in (part.strip() for part in str(pattern).split("|")) if w]
+    if not words:
+        return "要搜什么？给一个词"
     want = _glob_re(str(glob or "**/*"))
     real_root = Path(root).resolve()
+    paths = _git_paths(real_root)            # 只搜 git 没忽略的文件；不是 git 仓库时整个目录都算
+    if paths is None:
+        paths = []
+        for base, dirs, names in os.walk(real_root):
+            dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS)
+            paths += [Path(base, name).relative_to(real_root).as_posix() for name in names]
     hits: list[str] = []
-    for base, dirs, names in os.walk(real_root):
-        dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d not in SKIP_DIRS)
-        for name in sorted(names):
-            p = Path(base, name)
-            rel = p.relative_to(real_root).as_posix()
-            if name.startswith(".") or p.is_symlink() or not want.match(rel):
+    for rel in sorted(set(paths)):
+        parts = rel.split("/")
+        if any(part.startswith(".") or part in SKIP_DIRS for part in parts) or _looks_secret(rel) or not want.match(rel):
+            continue
+        p = real_root / rel
+        try:
+            if p.is_symlink() or not p.is_file() or p.stat().st_size > MAX_SEARCH_BYTES:
                 continue
-            try:
-                if p.stat().st_size > MAX_SEARCH_BYTES:
-                    continue
-                data = p.read_bytes()
-            except OSError:
-                continue
-            if b"\0" in data[:8192]:
-                continue
-            for n, line in enumerate(data.decode("utf-8", errors="replace").splitlines(), 1):
-                if rx.search(line):
-                    if len(hits) == MAX_HITS:
-                        return "\n".join(hits + [f"（只显示前 {MAX_HITS} 条，把条件写细一点再搜）"])
-                    hits.append(f"{rel}:{n}:{line.strip()[:200]}")
+            data = p.read_bytes()
+        except OSError:
+            continue
+        if b"\0" in data[:8192]:
+            continue
+        for n, line in enumerate(data.decode("utf-8", errors="replace").split("\n"), 1):
+            if any(word in line for word in words):
+                if len(hits) == MAX_HITS:
+                    return "\n".join(hits + [f"（只显示前 {MAX_HITS} 条，把条件写细一点再搜）"])
+                hits.append(f"{rel}:{n}:{line.strip()[:200]}")
     return "\n".join(hits) if hits else "没有找到"
 
 
@@ -151,6 +187,8 @@ class ApiBackend:
             raise BackendError("failed", f"连不上接口 {self.host}") from None
         except ValueError:
             raise BackendError("bad_output", f"接口 {self.host} 返回的不是 JSON") from None
+        except (OSError, http.client.HTTPException):
+            raise BackendError("failed", f"和接口 {self.host} 的连接中途断了") from None
 
     def _run_tool(self, root: Path, call: dict) -> str:
         fn = call.get("function") or {}

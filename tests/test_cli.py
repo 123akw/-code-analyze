@@ -123,7 +123,7 @@ def test_deep_json_events_are_one_json_per_line(sample_repo, tmp_path, use_backe
 def test_deep_partial_exits_4_and_second_run_uses_cache(sample_repo, tmp_path, use_backend):
     be = use_backend(FakeBackend([BackendError("timeout", "超时了"), {"findings": [G3]}]))
     first = run_cli("deep", "a.py", root=sample_repo, state=tmp_path / "s")
-    assert first.code == 4 and "超时了" in first.stdout + first.stderr and first.report["files"][0]["deep"]["status"] == "partial"
+    assert first.code == 4 and "超时了" in first.stdout + first.stderr and first.report["files"][0]["deep"] is None      # 一块都没查成：不算查过，不给分
     assert run_cli("deep", "a.py", root=sample_repo, state=tmp_path / "s").code == 0
     assert run_cli("deep", "a.py", root=sample_repo, state=tmp_path / "s").code == 0 and len(be.calls) == 2
 

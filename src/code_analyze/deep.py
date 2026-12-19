@@ -44,6 +44,19 @@ def ensure_state_dir(state_dir: Path) -> Path:
     return state_dir
 
 
+def keep_aside_if_unreadable(path: Path) -> None:
+    """要盖掉一个读不懂的文件（比如合并冲突留下了标记）之前，先另存一份 <名字>.broken，别让里面的记录无声消失。"""
+    try:
+        json.loads(path.read_text(encoding="utf-8"))
+    except OSError:
+        return
+    except ValueError:
+        try:
+            path.replace(path.with_name(path.name + ".broken"))
+        except OSError:
+            pass
+
+
 def write_json(path: Path, data: object) -> None:
     """先写临时文件再改名，读的人不会看到写了一半的文件。"""
     tmp = path.with_name(path.name + f".{os.getpid()}.tmp")
@@ -92,6 +105,7 @@ class DeepStore:
 
     def save_state(self, state: dict[str, FileDeep]) -> None:
         ensure_state_dir(self.state_dir)
+        keep_aside_if_unreadable(self.state_file)
         write_json(self.state_file, {"version": _STATE_VERSION, "files": {p: asdict(fd) for p, fd in state.items()}})
 
     def save_file(self, fd: FileDeep) -> None:
@@ -187,9 +201,15 @@ def run_deep(root: Path, targets: list[SourceFile], *, backend: Backend, items: 
                     raw = answer.get("findings") if isinstance(answer, dict) else None
                     if not isinstance(raw, list):
                         raise BackendError("bad_output", "AI 返回的结果里没有发现列表")
-                except BackendError as e:
+                except Exception as e:
+                    if not isinstance(e, BackendError):     # 后端出了没想到的错：只丢这一块，不让整次深查崩掉
+                        e = BackendError("failed", f"AI 这一块出了意外的错（{type(e).__name__}）")
                     if e.kind == "not_found":
-                        raise
+                        raise e
+                    if e.kind == "stopped":                 # 使用者叫停的：不算失败，后面的也不查了
+                        uncovered.append((chunk.start, chunk.end))
+                        halted = True
+                        continue
                     emit({"event": "error", "kind": e.kind, "message": str(e)})
                     uncovered.append((chunk.start, chunk.end))
                     failures += 1
@@ -208,8 +228,8 @@ def run_deep(root: Path, targets: list[SourceFile], *, backend: Backend, items: 
             path=sf.path, status="partial" if uncovered else "checked", digest=sf.digest, commit=commit,
             checked_at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), backend=backend.id,
             covered=_merge(covered), uncovered=_merge(uncovered), findings=sorted(dedupe(found), key=lambda f: f.line), dropped=dropped)
-        # 这次一块都没查成、而以前有过结果时，留着以前的结果，不拿空结果去盖它
-        if fd.covered or not chunks or sf.path not in store.load_state():
+        # 这次一块都没查成：以前有过结果就留着以前的；以前也没有，就不留「查过」的痕迹（不然会显示成满分）
+        if fd.covered or not chunks:
             store.save_file(fd)
         results.append(fd)
         emit({"event": "file", "path": sf.path, "status": fd.status})

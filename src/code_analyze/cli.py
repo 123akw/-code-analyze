@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 from code_analyze import __version__
-from code_analyze.backend import BackendError
+from code_analyze.backend import BackendError, stop_running
 from code_analyze.backend.select import NAMES, NoBackend, detect, pick
 from code_analyze.chunks import estimate, make_chunks
 from code_analyze.config import ConfigError, load_config
@@ -90,6 +90,7 @@ def cmd_deep(args, root: Path, state_dir: Path, cfg) -> int:
 
     def on_signal(signum, frame):
         stop["asked"] = True
+        stop_running()          # 不等手上这一块跑完
 
     def on_event(event: dict) -> None:
         if args.json_events:

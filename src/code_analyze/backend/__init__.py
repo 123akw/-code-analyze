@@ -53,15 +53,32 @@ FAILURE_HINTS = [
 ]
 
 
+_running: set = set()       # 正在跑的命令行
+_stopped: set = set()       # 其中被叫停的
+
+
+def stop_running() -> None:
+    """把正在跑的命令行连同它起的子进程马上结束。使用者点了停止时用，可以在信号处理里调。"""
+    for proc in list(_running):
+        _stopped.add(proc)
+        _signal_tree(proc)
+
+
+def _clean_env() -> dict:
+    """命令行拿不到代码体检自己的环境变量——里面可能有自配接口的密钥。"""
+    return {k: v for k, v in os.environ.items() if not k.startswith("CODE_ANALYZE_")}
+
+
 def run_cli(argv: list[str], *, stdin: str, cwd: Path, timeout_s: int, name: str) -> str:
-    """跑一个本机命令行，返回它的标准输出。超时就连同它起的子进程一起结束。"""
+    """跑一个本机命令行，返回它的标准输出。超时或被叫停，就连同它起的子进程一起结束。"""
     if shutil.which(argv[0]) is None:
         raise BackendError("not_found", f"没找到 {name}")
     try:
         proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                cwd=str(cwd), start_new_session=True)
+                                cwd=str(cwd), start_new_session=True, env=_clean_env())
     except OSError as e:
         raise BackendError("not_found", f"{name} 启动不了：{e.strerror or e}") from None
+    _running.add(proc)
     try:
         out, err = proc.communicate(stdin.encode("utf-8"), timeout=timeout_s)
     except subprocess.TimeoutExpired:
@@ -70,6 +87,12 @@ def run_cli(argv: list[str], *, stdin: str, cwd: Path, timeout_s: int, name: str
     except BaseException:
         _kill_tree(proc)
         raise
+    finally:
+        _running.discard(proc)
+        was_stopped = proc in _stopped
+        _stopped.discard(proc)
+    if was_stopped:
+        raise BackendError("stopped", "已停止")
     if proc.returncode != 0:
         tail = err.decode("utf-8", errors="replace").strip()[-400:]
         for marks, hint in FAILURE_HINTS:
@@ -79,7 +102,7 @@ def run_cli(argv: list[str], *, stdin: str, cwd: Path, timeout_s: int, name: str
     return out.decode("utf-8", errors="replace")
 
 
-def _kill_tree(proc: subprocess.Popen) -> None:
+def _signal_tree(proc: subprocess.Popen) -> None:
     try:
         if hasattr(os, "killpg"):
             os.killpg(proc.pid, signal.SIGKILL)
@@ -87,6 +110,10 @@ def _kill_tree(proc: subprocess.Popen) -> None:
             proc.kill()
     except OSError:
         pass
+
+
+def _kill_tree(proc: subprocess.Popen) -> None:
+    _signal_tree(proc)
     try:
         proc.communicate(timeout=5)
     except Exception:

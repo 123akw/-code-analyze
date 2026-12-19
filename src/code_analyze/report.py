@@ -10,7 +10,7 @@ from code_analyze.deep import FileDeep, ensure_state_dir, head_commit, write_jso
 from code_analyze.files import SourceFile, read_text
 from code_analyze.health import file_health, grade, hotspots, repo_health
 from code_analyze.knowledge import load_checklist
-from code_analyze.metrics import FileMetrics
+from code_analyze.metrics import FileMetrics, is_shallow
 from code_analyze.scoring import LAYERS, file_layer_scores, refresh, repo_layer_scores, total_score
 from code_analyze.validate import SEVERITIES
 
@@ -41,6 +41,8 @@ def build_report(root: Path, cfg: Config, files: list[SourceFile], metrics: list
         row = {"path": m.path, "language": by_path[m.path].language, "lines": m.lines, "churn": m.churn, "health": score,
                "grade": grade(score), "deductions": [asdict(d) for d in deductions], "deep": None}
         fd = deep.get(m.path)
+        if fd is not None and fd.status == "partial" and not fd.covered:
+            fd = None            # 一行都没读过的不算深查过，不给它打分
         if fd is not None:
             live = [f for f in fd.findings if f.fingerprint not in ignores]
             ignored_count += len(fd.findings) - len(live)
@@ -67,6 +69,7 @@ def build_report(root: Path, cfg: Config, files: list[SourceFile], metrics: list
         "schema": SCHEMA, "engine_version": __version__, "root": str(Path(root).resolve()), "commit": commit,
         "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "has_git": commit is not None or any(m.churn is not None for m in metrics),
+        "shallow": is_shallow(root),
         "totals": {"files": len(metrics), "lines": total_lines},
         "scores": {"health": health, "health_grade": grade(health), "impl": layers["impl"], "guard": layers["guard"],
                    "alert": layers["alert"], "total": total_score(health, layers), "capped": layers["capped"],

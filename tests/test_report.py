@@ -43,7 +43,7 @@ def build(root, state, ignores=None):
 def test_shape_without_deep(tmp_path):
     root = repo(tmp_path)
     r = build(root, {})
-    assert set(r) == {"schema", "engine_version", "root", "commit", "generated_at", "has_git", "totals", "scores", "files",
+    assert set(r) == {"schema", "engine_version", "root", "commit", "generated_at", "has_git", "shallow", "totals", "scores", "files",
                       "hotspots", "findings", "ignored_count", "dropped", "gaps"}
     assert r["schema"] == SCHEMA == 1 and r["totals"] == {"files": 2, "lines": 16} and r["has_git"] is False
     assert r["scores"] == {"health": 100, "health_grade": "清爽", "impl": None, "guard": None, "alert": None,
