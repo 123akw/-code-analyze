@@ -78,7 +78,7 @@ README.md
 
 ## 阶段 A：深查内核和小验证
 
-### 任务 1：工程骨架和缺口清单
+### Task 1: 工程骨架和缺口清单
 
 **Files:**
 - Create: `pyproject.toml`, `src/code_analyze/__init__.py`, `src/code_analyze/__main__.py`, `src/code_analyze/knowledge.py`, `src/code_analyze/knowledge/checklist.json`, `.gitignore`
@@ -128,7 +128,7 @@ def test_version_changes_with_content():
 - [ ] **Step 5: 跑测试确认通过。**
 - [ ] **Step 6: 提交** — `git add pyproject.toml .gitignore src/code_analyze/__init__.py src/code_analyze/__main__.py src/code_analyze/knowledge.py src/code_analyze/knowledge/checklist.json tests/test_knowledge.py`
 
-### 任务 2：配置和文件清单
+### Task 2: 配置和文件清单
 
 **Files:**
 - Create: `src/code_analyze/config.py`, `src/code_analyze/files.py`
@@ -195,7 +195,7 @@ def test_unknown_config_key(tmp_path):
 - [ ] **Step 4: 跑测试确认通过。**
 - [ ] **Step 5: 提交。**
 
-### 任务 3：度量（复杂度、重复、修改次数）
+### Task 3: 度量（复杂度、重复、修改次数）
 
 **Files:**
 - Create: `src/code_analyze/metrics.py`
@@ -272,7 +272,7 @@ def test_churn_none_without_git(tmp_path):
 - [ ] **Step 4: 跑测试确认通过。**
 - [ ] **Step 5: 提交。**
 
-### 任务 4：后端协议和 Claude Code 后端（只读）
+### Task 4: 后端协议和 Claude Code 后端（只读）
 
 **Files:**
 - Create: `src/code_analyze/backend/__init__.py`, `src/code_analyze/backend/claude_code.py`, `tests/fakes.py`, `tests/fixtures/claude_envelope.json`
@@ -331,7 +331,7 @@ def test_parse_real_envelope():
 - [ ] **Step 5: 跑测试确认通过。**
 - [ ] **Step 6: 提交。**
 
-### 任务 4B：Codex 后端（只读）
+### Task 4B: Codex 后端（只读）
 
 **Files:**
 - Create: `src/code_analyze/backend/codex.py`, `tests/fixtures/codex_last_message.json`
@@ -376,7 +376,7 @@ def test_temp_files_are_not_left_in_project(tmp_path):
 - [ ] **Step 3: 用任务 4 Step 3 报过账的那 1 次 Codex 调用实测**：确认只读沙箱生效（让它尝试写文件应当失败）、`--output-schema` 的结果确实写到 `-o` 指的文件里，把结果存成 `tests/fixtures/codex_last_message.json`。
 - [ ] **Step 4–6: 实现 → 确认通过 → 提交。**
 
-### 任务 4C：自配接口后端（OpenAI 兼容格式，自带只读工具）
+### Task 4C: 自配接口后端（OpenAI 兼容格式，自带只读工具）
 
 **Files:**
 - Create: `src/code_analyze/backend/api.py`
@@ -432,7 +432,7 @@ def test_extract_json_from_fenced_answer():
 
 - [ ] **Step 2–5: 确认失败 → 实现 → 确认通过 → 提交。**
 
-### 任务 4D：检测本机后端并选一个
+### Task 4D: 检测本机后端并选一个
 
 **Files:**
 - Create: `src/code_analyze/backend/select.py`
@@ -478,7 +478,7 @@ def test_hanging_version_check_is_cut_off(tmp_path):
 
 - [ ] **Step 2–5: 确认失败 → 实现 → 确认通过 → 提交。**
 
-### 任务 5：切块和估算
+### Task 5: 切块和估算
 
 **Files:**
 - Create: `src/code_analyze/chunks.py`
@@ -521,7 +521,7 @@ def test_estimate():
 
 - [ ] **Step 2–5: 确认失败 → 实现 → 确认通过 → 提交。**
 
-### 任务 6：发现的校验、指纹、去重
+### Task 6: 发现的校验、指纹、去重
 
 **Files:**
 - Create: `src/code_analyze/validate.py`
@@ -581,7 +581,7 @@ def test_dedupe_keeps_highest_severity():
 
 - [ ] **Step 2–5: 确认失败 → 实现 → 确认通过 → 提交。**
 
-### 任务 7：深查编排（提示、缓存、进度、停止）
+### Task 7: 深查编排（提示、缓存、进度、停止）
 
 **Files:**
 - Create: `src/code_analyze/deep.py`, `src/code_analyze/knowledge/prompt_deep.md`
@@ -655,7 +655,7 @@ def test_prompt_names_range_and_declarations(project):
 
 - [ ] **Step 2–5: 确认失败 → 实现 → 确认通过 → 提交。**
 
-### 任务 8：历史回放工具和小验证闸门 ▲
+### Task 8: 历史回放工具和小验证闸门 ▲
 
 **Files:**
 - Create: `evals/replay.py`, `evals/check_leak.py`
@@ -705,7 +705,7 @@ def test_refuses_without_yes(capsys, incidents_file):
 
 ## 阶段 B：整仓体检和结果文件
 
-### 任务 9：健康分和热点
+### Task 9: 健康分和热点
 
 **Files:**
 - Create: `src/code_analyze/health.py`
@@ -760,7 +760,7 @@ def test_hotspots_rank_messy_and_busy_first():
 
 - [ ] **Step 2–5: 确认失败 → 实现 → 确认通过 → 提交。**
 
-### 任务 10：三层评分、高危封顶、过期、忽略
+### Task 10: 三层评分、高危封顶、过期、忽略
 
 **Files:**
 - Create: `src/code_analyze/scoring.py`, `src/code_analyze/ignore.py`
@@ -824,7 +824,7 @@ def test_ignore_needs_reason_and_round_trips(tmp_path):
 
 - [ ] **Step 2–5: 确认失败 → 实现 → 确认通过 → 提交。**
 
-### 任务 11：结果文件和命令行
+### Task 11: 结果文件和命令行
 
 **Files:**
 - Create: `src/code_analyze/report.py`, `src/code_analyze/cli.py`
@@ -906,7 +906,7 @@ def test_gitignore_written(sample_repo, tmp_path):
 
 ## 阶段 C：设计阶段技能和验证
 
-### 任务 12：生成设计阶段技能
+### Task 12: 生成设计阶段技能
 
 **Files:**
 - Create: `src/code_analyze/skillgen.py`
@@ -943,7 +943,7 @@ def test_regenerate_overwrites_own_file(tmp_path):
 
 - [ ] **Step 2–5: 确认失败 → 实现 → 确认通过 → 提交。**
 
-### 任务 13：样例集、评测和正式验证 ▲
+### Task 13: 样例集、评测和正式验证 ▲
 
 **Files:**
 - Create: `samples/<编号>/bad.py`、`samples/<编号>/good.py`（19 条都有）；`samples/{G1,G2,G3,A1,A2}/bad.ts`、`good.ts`；`evals/run_samples.py`、`evals/run_skill_check.py`
@@ -988,7 +988,7 @@ def test_refuses_without_yes(capsys):
 
 ## 阶段 D：VS Code 扩展
 
-### 任务 14：扩展骨架和引擎调用层
+### Task 14: 扩展骨架和引擎调用层
 
 **Files:**
 - Create: `extension/package.json`, `extension/tsconfig.json`, `extension/esbuild.mjs`, `extension/src/engine.ts`, `extension/src/python.ts`, `extension/src/types.ts`, `extension/test/fake-engine.mjs`, `extension/media/icon.svg`
@@ -1066,7 +1066,7 @@ it('ignore passes the reason as one argument even with spaces and quotes', async
 
 - [ ] **Step 2–5: 确认失败 → 实现 → 确认通过 → 提交。**
 
-### 任务 15：视图模型和渲染（纯函数）
+### Task 15: 视图模型和渲染（纯函数）
 
 **Files:**
 - Create: `extension/src/viewModel.ts`, `extension/src/render.ts`, `extension/media/sidebar.css`, `extension/test/fixtures/report-mock.json`
@@ -1144,7 +1144,7 @@ it('hover escapes markdown and command links', () => {
 
 - [ ] **Step 2–5: 确认失败 → 实现 → 确认通过 → 提交。**
 
-### 任务 16：侧边栏视图
+### Task 16: 侧边栏视图
 
 **Files:**
 - Create: `extension/src/extension.ts`, `extension/src/sidebarView.ts`, `extension/src/controller.ts`, `extension/media/sidebar.js`
@@ -1214,7 +1214,7 @@ it('unknown action is ignored', async () => { await (await boot({ report: mock }
 - [ ] **Step 2–4: 确认失败 → 实现 `controller.ts`，再写薄薄一层 `sidebarView.ts`、`extension.ts` 把它接到 VS Code → 确认通过。**
 - [ ] **Step 5: 提交。**
 
-### 任务 16B：选择用哪个 AI
+### Task 16B: 选择用哪个 AI
 
 **Files:**
 - Create: `extension/src/ai.ts`
@@ -1273,7 +1273,7 @@ it('aiLabel says where code goes only for the custom endpoint', () => {
 - [ ] **Step 2–4: 确认失败 → 实现 `ai.ts`，在 `extension.ts` 里用 `showQuickPick`、`showInputBox`（密钥那一步 `password: true`）接上，`Controller` 的 `chooseAI` 动作调它并在选完后刷新确认框 → 确认通过。**
 - [ ] **Step 5: 提交。**
 
-### 任务 17：代码上的波浪线、悬浮说明、忽略
+### Task 17: 代码上的波浪线、悬浮说明、忽略
 
 **Files:**
 - Create: `extension/src/editorLink.ts`
@@ -1331,7 +1331,7 @@ it('ignore then undo refreshes squiggles both times', async () => {
 
 - [ ] **Step 2–5: 确认失败 → 实现 → 确认通过 → 提交。**
 
-### 任务 18：打包和使用说明
+### Task 18: 打包和使用说明
 
 **Files:**
 - Create: `README.md`, `extension/.vscodeignore`, `extension/README.md`, `extension/scripts/bundle-engine.mjs`, `THIRD_PARTY_NOTICES.md`
