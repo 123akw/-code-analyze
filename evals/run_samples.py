@@ -33,7 +33,8 @@ def sample_pairs(root: Path) -> list[tuple[str, str, Path, Path]]:
 
 
 def sample_passes(runs: list[bool]) -> bool:
-    return sum(runs) >= 2
+    """多数说了算：跑三次要两次，只跑一次就看这一次。"""
+    return sum(runs) * 2 > len(runs)
 
 
 def rates(results: dict) -> tuple[float, float]:

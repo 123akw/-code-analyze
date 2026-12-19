@@ -90,3 +90,13 @@ def test_skill_check_can_run_one_case(capsys):
 
     assert run_skill_check.main(["--only", "ui"]) == 0
     assert "1 个固定需求" in capsys.readouterr().out
+
+
+def test_one_run_is_decided_by_that_one_run():
+    # 只跑一次（跑通检查）时，这一次的结果就是结论；不能因为「凑不够两次」一律算没报
+    assert run_samples._decide(lambda: True, 1) is True
+    assert run_samples._decide(lambda: False, 1) is False
+    assert sample_passes([True]) and not sample_passes([False])
+    # 跑三次时仍然是多数说了算
+    assert sample_passes([True, False, True]) and not sample_passes([True, False, False])
+    assert not sample_passes([True, False])
