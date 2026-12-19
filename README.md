@@ -112,6 +112,19 @@ code-analyze install-skill --project   # 装进这个项目，同事拉代码后
 
 VS Code 设置：`codeAnalyze.pythonPath`、`codeAnalyze.enginePath`、`codeAnalyze.ai`、`codeAnalyze.claudeCode.model`、`codeAnalyze.codex.model`、`codeAnalyze.api.baseUrl`、`codeAnalyze.api.model`。
 
+## 验证做到哪了
+
+2026-12-19，用 Claude Code 缺省模型：
+
+- **样例集**（每条缺口一对「有问题 / 没问题」的小样例，共 24 对）：有问题的 24 个全部报出，没问题的 24 个里误报 1 个。
+- **真实事故回放**（5 起，把代码退回到修复前和修复后各查一遍）：
+  - 修复前 5 起全部点到。
+  - 修复后，5 起里有 2 起仍在同一个函数上报同一类问题，没有达到事先定的「不超过 1 起」。其中 1 起看过修复后的代码，问题确实还在；另 1 起没有核实是没修彻底还是误报。
+- **设计阶段技能**：3 个需求各试 1 次，改过一次触发说明后 3 个都符合。样本很小。
+- **Codex**：5 个有问题的样例各查 1 次，5 个都报出。
+
+每个文件报出的条数偏多（四五百行的文件常有 6 到 16 条），要靠「忽略」来筛。
+
 ## 已知局限
 
 - 深查的准确度只对 Claude Code 验证过。Codex 只验证过能跑通、写不了文件。自配接口没有对着真实的接口跑过，只有自动化测试。
