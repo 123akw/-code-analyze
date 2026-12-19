@@ -19,7 +19,9 @@ class CodexBackend:
 
     def build_argv(self, schema_file: Path, out_file: Path, cwd: Path) -> list[str]:
         argv = [self.binary, "exec", "--sandbox", "read-only", "--output-schema", str(schema_file),
-                "--output-last-message", str(out_file), "--cd", str(cwd), "--skip-git-repo-check", "--ephemeral"]
+                "--output-last-message", str(out_file), "--cd", str(cwd), "--skip-git-repo-check", "--ephemeral",
+                # 不读使用者的 config.toml 和规则文件：里面可能把沙箱整个放开（实测拦不住写文件），登录不受影响
+                "--ignore-user-config", "--ignore-rules"]
         if self.model:
             argv += ["--model", self.model]
         return argv + ["-"]      # 提示词从标准输入读

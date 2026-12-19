@@ -1,1 +1,15 @@
-{"findings": []}
+{
+  "findings": [
+    {
+      "item": "G1",
+      "severity": "medium",
+      "file": "a.py",
+      "line": 5,
+      "quote": "    resp = requests.get(f\"https://rates.example.com/v1/{currency}\")",
+      "title": "网络请求未设置超时时间。",
+      "how": "当远端服务无响应时，请求可能无限期阻塞，导致程序无法继续执行。",
+      "first_seen_by": "internal",
+      "fix": "为 requests.get 添加 timeout=(3, 10) 参数，分别限制连接和读取超时时间。"
+    }
+  ]
+}

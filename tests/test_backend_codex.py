@@ -24,6 +24,9 @@ def test_argv_is_read_only(tmp_path):
     assert argv[:2] == ["codex", "exec"]
     assert argv[argv.index("--sandbox") + 1] == "read-only"
     assert "--ephemeral" in argv and "--skip-git-repo-check" in argv
+    # 实测（2026-12-19，codex-cli 0.179.0）：使用者配置里写了 sandbox_mode = "danger-full-access" 时，
+    # 只加 --sandbox read-only 拦不住写文件；必须不读使用者的配置和规则
+    assert "--ignore-user-config" in argv and "--ignore-rules" in argv
     assert not {"workspace-write", "danger-full-access", "--full-auto"} & set(argv)
     assert argv[argv.index("--output-schema") + 1] == str(tmp_path / "s.json")
     assert argv[argv.index("--output-last-message") + 1] == str(tmp_path / "o.json")
@@ -51,7 +54,8 @@ def test_not_found_timeout_bad_output(tmp_path):
 
 def test_reads_last_message(tmp_path):
     fake = script(tmp_path, FIND_OUT + f'cp "{FIXTURE}" "$OUT"')
-    assert CodexBackend(binary=fake).analyze(prompt="x", schema={}, cwd=tmp_path, timeout_s=5) == {"findings": []}
+    out = CodexBackend(binary=fake).analyze(prompt="x", schema={}, cwd=tmp_path, timeout_s=5)
+    assert [f["item"] for f in out["findings"]] == ["G1"] and out["findings"][0]["line"] == 5     # 样例是实测存下来的
 
 
 def test_schema_file_and_stdin_prompt(tmp_path):
@@ -106,5 +110,8 @@ def test_outdated_cli_and_unusable_model_are_said_in_plain_words(tmp_path):
     # 实测（2026-12-19，codex-cli 0.142.4）：这两句都是服务端回的 400
     old = _fail_with(tmp_path, '{"message":"The model requires a newer version of Codex. Please upgrade to the latest app or CLI and try again."}', "old")
     assert "版本太旧" in old and "升级" in old and "登录" not in old
+    # 旧版不认新参数时命令行自己报的错
+    flag = _fail_with(tmp_path, "error: unexpected argument --ignore-user-config found", "flag")
+    assert "版本太旧" in flag and "升级" in flag
     model = _fail_with(tmp_path, '{"message":"The model is not supported when using Codex with a ChatGPT account.","code":"model_not_found"}', "model")
     assert "模型" in model and "用不了" in model and "登录" not in model
