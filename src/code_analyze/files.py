@@ -133,3 +133,15 @@ def resolve_target(root: Path, target: str, cfg: Config) -> list[SourceFile]:
     if not files:
         raise TargetError(f"{target} 里没有能分析的源文件")
     return files
+
+
+def split_lines(text: str) -> list[str]:
+    """按行拆开，行数和 SourceFile.lines 的算法一致。"""
+    lines = text.split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
+    return lines
+
+
+def file_lines(sf: SourceFile) -> list[str]:
+    return split_lines(read_text(sf))

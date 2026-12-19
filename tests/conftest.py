@@ -48,3 +48,11 @@ def kind_of(backend, timeout_s: int = 5, cwd: Path | None = None) -> str:
     with pytest.raises(BackendError) as e:
         backend.analyze(prompt="x", schema={}, cwd=cwd or Path("."), timeout_s=timeout_s)
     return e.value.kind
+
+
+@pytest.fixture
+def sf(tmp_path: Path):
+    """造一个有 N 行的源文件。"""
+    def make(lines: int, rel: str = "big.py") -> SourceFile:
+        return make_sf(tmp_path, rel, "".join(f"line_{i} = {i}\n" for i in range(1, lines + 1)))
+    return make
