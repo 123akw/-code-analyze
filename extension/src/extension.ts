@@ -5,8 +5,10 @@ import path from 'node:path'
 import * as vscode from 'vscode'
 import { aiLabel, backendEnv, runChooseAI, type AiSettings, type AiStore, type AiUi } from './ai'
 import { Controller, type EngineLike, type Host } from './controller'
+import { findingsAt, toDiagnostics } from './editorLink'
 import { Engine } from './engine'
 import { bundledLaunch, candidates, findPython, probeVersion } from './python'
+import { hoverMarkdown } from './render'
 import { SidebarView } from './sidebarView'
 import type { DeepEvent, Doctor, Finding, Launch } from './types'
 
@@ -134,6 +136,70 @@ export function activate(context: vscode.ExtensionContext): void {
   const engine = new LazyEngine(root, context.extensionPath, () => backendEnv(store))
   const doctor = () => engine.doctor().catch(() => NO_DOCTOR)
 
+  /** 项目里的文件 → 相对路径（用 / 分隔）；不在项目里的返回 undefined。 */
+  const relOf = (uri: vscode.Uri): string | undefined => {
+    if (uri.scheme !== 'file') return undefined
+    const rel = path.relative(root, uri.fsPath)
+    return !rel || rel.startsWith('..') || path.isAbsolute(rel) ? undefined : rel.split(path.sep).join('/')
+  }
+
+  // 发现落到代码上：波浪线（诊断）、悬浮说明、小灯泡。都用编辑器自带的，不另画页面。
+  let findings: Finding[] = []
+  const diagnostics = vscode.languages.createDiagnosticCollection('代码体检')
+  const LEVEL = { error: vscode.DiagnosticSeverity.Error, warning: vscode.DiagnosticSeverity.Warning, info: vscode.DiagnosticSeverity.Information }
+  const pickedLine = vscode.window.createTextEditorDecorationType({ isWholeLine: true, backgroundColor: new vscode.ThemeColor('diffEditor.removedLineBackground') })
+  let decorated: vscode.TextEditor | undefined
+  const clearPicked = () => { decorated?.setDecorations(pickedLine, []); decorated = undefined }
+
+  const showFindings = (next: Finding[]) => {
+    findings = next
+    clearPicked()
+    diagnostics.clear()
+    for (const [file, specs] of toDiagnostics(next)) {
+      const uri = vscode.Uri.file(path.join(root, file))
+      const doc = vscode.workspace.textDocuments.find(d => d.uri.toString() === uri.toString())
+      diagnostics.set(uri, specs.map(spec => {
+        const at = spec.line - 1
+        const range = doc && at >= 0 && at < doc.lineCount
+          ? new vscode.Range(at, doc.lineAt(at).firstNonWhitespaceCharacterIndex, at, doc.lineAt(at).text.length)
+          : new vscode.Range(Math.max(0, at), 0, Math.max(0, at), 999)
+        const d = new vscode.Diagnostic(range, spec.message, LEVEL[spec.severity])
+        d.source = '代码体检'
+        d.code = spec.code
+        return d
+      }))
+    }
+  }
+
+  const here = (doc: vscode.TextDocument, line: number): Finding[] => {
+    const rel = relOf(doc.uri)
+    return rel ? findingsAt(findings, rel, line + 1) : []
+  }
+
+  context.subscriptions.push(
+    diagnostics,
+    pickedLine,
+    vscode.languages.registerHoverProvider({ scheme: 'file' }, {
+      provideHover(doc, position) {
+        const found = here(doc, position.line)
+        if (!found.length) return undefined
+        const md = new vscode.MarkdownString(found.map(hoverMarkdown).join('\n\n---\n\n'))
+        md.supportHtml = false
+        md.isTrusted = { enabledCommands: ['codeAnalyze.ignore'] }       // 只放行「忽略」这一条命令
+        return new vscode.Hover(md, doc.lineAt(position.line).range)
+      },
+    }),
+    vscode.languages.registerCodeActionsProvider({ scheme: 'file' }, {
+      provideCodeActions(doc, range) {
+        return here(doc, range.start.line).map(f => {
+          const action = new vscode.CodeAction('代码体检：这条不算问题，忽略它', vscode.CodeActionKind.QuickFix)
+          action.command = { command: 'codeAnalyze.ignore', title: action.title, arguments: [f.fingerprint] }
+          return action
+        })
+      },
+    }, { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] }),
+  )
+
   const host: Host = {
     post: html => view.post(html),
     async openAt(file, line) {
@@ -147,24 +213,29 @@ export function activate(context: vscode.ExtensionContext): void {
         const at = new vscode.Position(line - 1, doc.lineAt(line - 1).firstNonWhitespaceCharacterIndex)
         editor.selection = new vscode.Selection(at, at)
         editor.revealRange(new vscode.Range(at, at), vscode.TextEditorRevealType.InCenter)
+        clearPicked()
+        editor.setDecorations(pickedLine, [doc.lineAt(line - 1).range])
+        decorated = editor
         return true
       } catch {
         return false
       }
     },
     showHover: () => { void vscode.commands.executeCommand('editor.action.showHover') },
-    setFindings: (_findings: Finding[]) => { /* 波浪线在任务 17 接上 */ },
+    setFindings: showFindings,
     info: msg => { void vscode.window.showInformationMessage(msg) },
     openSettings: () => { void vscode.commands.executeCommand('workbench.action.openSettings', 'codeAnalyze') },
     chooseAI: async () => { await runChooseAI(store, await doctor(), aiUi, await codexModelCache()) },
     aiLabel: async () => aiLabel(await doctor(), store.get()),
-    askReason: async () => undefined,
+    askReason: async () => vscode.window.showInputBox({
+      title: '代码体检', prompt: '为什么不算问题？写一句，同事以后也看得到。', placeHolder: '比如：这里的重试由上一层统一做了', ignoreFocusOut: true,
+    }),
   }
 
   controller = new Controller(engine, host)
-  const act = async (action: string, arg?: string) => {
+  const act = async (action: string, arg?: string, showSidebar = true) => {
     if (!started) { started = true; await controller!.init() }
-    await vscode.commands.executeCommand(`${SidebarView.id}.focus`)
+    if (showSidebar) await vscode.commands.executeCommand(`${SidebarView.id}.focus`)
     await controller!.handle(action, arg)
   }
 
@@ -172,15 +243,18 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('codeAnalyze.scan', () => act('scan')),
     vscode.commands.registerCommand('codeAnalyze.stopDeep', () => act('stopDeep')),
     vscode.commands.registerCommand('codeAnalyze.chooseAI', () => act('chooseAI')),
+    // 从代码上的悬浮说明或小灯泡点过来：不抢走编辑器的焦点
+    vscode.commands.registerCommand('codeAnalyze.ignore', (fingerprint?: unknown) => (typeof fingerprint === 'string' ? act('ignore', fingerprint, false) : undefined)),
+    vscode.commands.registerCommand('codeAnalyze.unignore', () => act('undoIgnore', undefined, false)),
     vscode.commands.registerCommand('codeAnalyze.deep', (uri?: vscode.Uri) => {
       const target = uri ?? vscode.window.activeTextEditor?.document.uri
-      if (!target || target.scheme !== 'file') return
-      const rel = path.relative(root, target.fsPath)
-      if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) {
+      if (!target) return
+      const rel = relOf(target)
+      if (!rel) {
         void vscode.window.showInformationMessage('这个文件不在当前项目里，查不了。')
         return
       }
-      return act('askDeep', rel.split(path.sep).join('/'))
+      return act('askDeep', rel)
     }),
     vscode.workspace.onDidChangeConfiguration(e => {
       if (e.affectsConfiguration('codeAnalyze.pythonPath') || e.affectsConfiguration('codeAnalyze.enginePath')) {

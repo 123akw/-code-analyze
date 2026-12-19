@@ -37,6 +37,7 @@ export class Controller {
   private stopping = false
   private lastEventError: string | undefined
   private queue: Promise<void> = Promise.resolve()
+  private lastIgnored: string | undefined
 
   protected readonly actions: Record<string, (arg?: string) => Promise<void> | void> = {
     scan: async () => { await this.scan() },
@@ -46,7 +47,9 @@ export class Controller {
     cancelDeep: () => this.cancelDeep(),
     pick: arg => this.pick(arg),
     toggle: arg => this.toggle(arg),
-    clearNote: () => { this.ui.note = undefined; this.render() },
+    clearNote: () => { this.ui.note = undefined; this.lastIgnored = undefined; this.render() },
+    ignore: arg => this.ignore(arg),
+    undoIgnore: () => this.undoIgnore(),
     recheck: () => this.start(),
     openSettings: () => this.host.openSettings(),
     chooseAI: () => this.chooseAI(),
@@ -188,7 +191,7 @@ export class Controller {
     if (code === 0) {
       const count = this.report ? this.report.findings.filter(f => f.file === target).length : 0
       this.ui = { ...keep, view: 'result', note: count > 0 ? 'done' : 'clean' }
-    } else if (code === 4 && this.stopping) {
+    } else if (this.stopping) {
       this.ui = { ...keep, view: 'result', note: 'stopped' }
     } else if (code === 3) {
       this.ui = { ...keep, view: 'noai', detail: said }
@@ -223,6 +226,44 @@ export class Controller {
   private toggle(key?: string): void {
     if (!key || !SECTIONS.includes(key)) return
     this.ui.collapsed = { ...this.ui.collapsed, [key]: !this.ui.collapsed[key] }
+    this.render()
+  }
+
+  /** 弹输入框问原因 → 调引擎。取消或者没写原因都不忽略。 */
+  private async ignore(fingerprint?: string): Promise<void> {
+    if (!fingerprint || !this.report?.findings.some(f => f.fingerprint === fingerprint)) {
+      this.host.info('这条发现已经不在了，重新体检后再看')
+      return
+    }
+    const answer = await this.host.askReason()
+    if (answer === undefined) return
+    const reason = answer.trim()
+    if (!reason) {
+      this.host.info('写一句原因再忽略')
+      return
+    }
+    try {
+      this.setReport(await this.engine.ignore(fingerprint, reason))
+    } catch (e) {
+      this.host.info(`没忽略成：${message(e)}`)
+      return
+    }
+    this.lastIgnored = fingerprint
+    this.ui = { ...this.ui, selected: undefined, note: 'ignored' }
+    this.render()
+  }
+
+  private async undoIgnore(): Promise<void> {
+    const fingerprint = this.lastIgnored
+    if (!fingerprint) return
+    try {
+      this.setReport(await this.engine.unignore(fingerprint))
+    } catch (e) {
+      this.host.info(`没撤销成：${message(e)}`)
+      return
+    }
+    this.lastIgnored = undefined
+    this.ui = { ...this.ui, note: undefined, selected: this.report?.findings.some(f => f.fingerprint === fingerprint) ? fingerprint : undefined }
     this.render()
   }
 

@@ -25,9 +25,10 @@ if (cmd === 'doctor') {
 } else if (cmd === 'deep' && argv.includes('--estimate')) {
   say({ lines: 100, chunks: 1, cached_chunks: 0, minutes: 1, backend: 'claude-code:default' })
 } else if (cmd === 'deep') {
+  // 真引擎也是先装好信号处理再开始报进度
+  if (process.env.FAKE_SLOW) process.on('SIGTERM', () => { say({ event: 'done', status: 'partial', findings: 0 }); process.exit(4) })
   say({ event: 'start', chunks: 1, cached: 0 })
   if (process.env.FAKE_SLOW) {
-    process.on('SIGTERM', () => { say({ event: 'done', status: 'partial', findings: 0 }); process.exit(4) })
     setInterval(() => {}, 1000)
   } else {
     process.stdout.write('{"event":"chunk","file":"a.py","done":1,"total":1,"findings":0,"cac')    // 一行分两次写出来

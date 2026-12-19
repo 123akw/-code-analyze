@@ -67,6 +67,10 @@ describe('controller', () => {
     const b = await running(); fake.emit({ event: 'error', kind: 'timeout', message: 'Claude Code 超过 600 秒没有回应' })
     await fake.finishDeep(4); expect(b.ui.view).toBe('broken'); expect(b.ui.detail).toBe('Claude Code 超过 600 秒没有回应')
   })
+  it('stop counts as stopped even when the engine dies without a clean exit code', async () => {
+    const c = await running(); await c.handle('stopDeep'); await fake.finishDeep(-1)      // Windows 上停止就是直接结束进程
+    expect(c.ui).toMatchObject({ view: 'result', note: 'stopped' })
+  })
   it('exit 3 → noai with the engine reason; engine vanished mid-run → broken', async () => {
     const a = await running(); await fake.finishDeep(3, undefined, 'Codex 的登录失效了，请在终端里重新登录 Codex 后再试。\n')
     expect(a.ui).toMatchObject({ view: 'noai', detail: 'Codex 的登录失效了，请在终端里重新登录 Codex 后再试。' })
