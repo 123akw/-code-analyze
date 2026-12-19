@@ -21,7 +21,7 @@ describe('renderSidebar', () => {
     expect(renderSidebar(buildSidebar(mock, { ...base, aiLabel: 'Claude Code' }))).toContain('用 Claude Code 来查')
     const out = renderSidebar(buildSidebar(mock, { ...base, aiLabel: '自配接口', aiSendsTo: 'api.example.com' }))
     expect(out).toContain('被查的代码会发到 api.example.com')
-    expect(out).toContain('它只有读文件和搜索的权限，不改任何文件')
+    expect(out).toContain('它在只读模式下运行，不改任何文件')
   })
   it('every clickable thing is a button with an action, and nothing is inline', () => {
     const out = html({ selected: mock.findings[0].fingerprint })

@@ -118,7 +118,7 @@ function panelOf(ui: UiState, countFor: (file: string) => number): Panel | undef
       if (ui.aiLabel) lines.push(`用 ${ui.aiLabel} 来查。`)
       return { border: 'accent', title: `深查 ${file}？`, lines,
         warn: ui.aiSendsTo ? `被查的代码会发到 ${ui.aiSendsTo}。` : undefined,
-        dim: '会用掉这个 AI 的一部分额度。它只有读文件和搜索的权限，不改任何文件。',
+        dim: '会用掉这个 AI 的一部分额度。它在只读模式下运行，不改任何文件。',
         buttons: [{ label: '开始深查', action: 'confirmDeep', primary: true }, { label: '换一个 AI', action: 'chooseAI' }, { label: '先不查', action: 'cancelDeep' }] }
     }
     case 'deep': {
