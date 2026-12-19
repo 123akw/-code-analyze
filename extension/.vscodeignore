@@ -1,0 +1,13 @@
+# 安装包里只要：dist/（扩展本体）、media/（图标和侧边栏样式脚本）、engine/（分析引擎和依赖）、说明文件
+src/**
+test/**
+scripts/**
+node_modules/**
+esbuild.mjs
+tsconfig.json
+package-lock.json
+.gitignore
+.vscodeignore
+*.vsix
+**/*.map
+**/__pycache__/**

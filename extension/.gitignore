@@ -2,3 +2,4 @@ node_modules/
 dist/
 engine/
 *.vsix
+THIRD_PARTY_NOTICES.md
