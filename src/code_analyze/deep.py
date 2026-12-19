@@ -1,0 +1,216 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import subprocess
+from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+
+from code_analyze.backend import Backend, BackendError
+from code_analyze.chunks import Chunk, make_chunks
+from code_analyze.config import Config
+from code_analyze.files import SourceFile, file_lines
+from code_analyze.knowledge import LAYER_CN, Item
+from code_analyze.metrics import measure_file
+from code_analyze.validate import FINDINGS_SCHEMA, Finding, dedupe, validate
+
+_TEMPLATE = Path(__file__).resolve().parent / "knowledge" / "prompt_deep.md"
+_STATE_VERSION = 1
+MAX_FAILURES_IN_A_ROW = 2
+
+
+@dataclass
+class FileDeep:
+    path: str
+    status: str                       # checked | partial
+    digest: str
+    commit: str | None
+    checked_at: str
+    backend: str
+    covered: list[tuple[int, int]]
+    uncovered: list[tuple[int, int]]
+    findings: list[Finding]
+    dropped: int
+
+
+def ensure_state_dir(state_dir: Path) -> Path:
+    state_dir = Path(state_dir)
+    state_dir.mkdir(parents=True, exist_ok=True)
+    ignore = state_dir / ".gitignore"
+    if not ignore.exists():
+        ignore.write_text("cache/\nreport.json\n", encoding="utf-8")
+    return state_dir
+
+
+def write_json(path: Path, data: object) -> None:
+    """先写临时文件再改名，读的人不会看到写了一半的文件。"""
+    tmp = path.with_name(path.name + f".{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def _file_deep_from(raw: dict) -> FileDeep:
+    return FileDeep(
+        path=raw["path"], status=raw["status"], digest=raw["digest"], commit=raw["commit"], checked_at=raw["checked_at"],
+        backend=raw["backend"], covered=[tuple(r) for r in raw["covered"]], uncovered=[tuple(r) for r in raw["uncovered"]],
+        findings=[Finding(**f) for f in raw["findings"]], dropped=raw["dropped"])
+
+
+class DeepStore:
+    def __init__(self, state_dir: Path):
+        self.state_dir = Path(state_dir)
+        self.chunk_dir = self.state_dir / "cache" / "chunks"
+        self.state_file = self.state_dir / "state.json"
+
+    def chunk_key(self, chunk: Chunk, checklist_ver: str, backend_id: str, declarations: list[str]) -> str:
+        parts = [chunk.file, chunk.start, chunk.end, chunk.digest, checklist_ver, backend_id, sorted(declarations)]
+        return hashlib.sha256(json.dumps(parts, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+    def read_chunk(self, key: str) -> list | None:
+        try:
+            raw = json.loads((self.chunk_dir / f"{key}.json").read_text(encoding="utf-8"))["raw"]
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+        return raw if isinstance(raw, list) else None
+
+    def write_chunk(self, key: str, raw: list) -> None:
+        ensure_state_dir(self.state_dir)
+        self.chunk_dir.mkdir(parents=True, exist_ok=True)
+        write_json(self.chunk_dir / f"{key}.json", {"raw": raw})
+
+    def cached_digests(self, chunks: list[Chunk], checklist_ver: str, backend_id: str, declarations: list[str]) -> set[str]:
+        return {c.digest for c in chunks if self.read_chunk(self.chunk_key(c, checklist_ver, backend_id, declarations)) is not None}
+
+    def load_state(self) -> dict[str, FileDeep]:
+        try:
+            raw = json.loads(self.state_file.read_text(encoding="utf-8"))
+            return {path: _file_deep_from(fd) for path, fd in raw["files"].items()} if raw.get("version") == _STATE_VERSION else {}
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return {}
+
+    def save_state(self, state: dict[str, FileDeep]) -> None:
+        ensure_state_dir(self.state_dir)
+        write_json(self.state_file, {"version": _STATE_VERSION, "files": {p: asdict(fd) for p, fd in state.items()}})
+
+    def save_file(self, fd: FileDeep) -> None:
+        state = self.load_state()
+        state[fd.path] = fd
+        self.save_state(state)
+
+
+def declarations_of(cfg: Config) -> list[str]:
+    return [f"alert:{x}" for x in cfg.alert_entrypoints] + [f"guard:{x}" for x in cfg.guard_helpers]
+
+
+def _checklist_text(items: list[Item]) -> str:
+    out = []
+    for i in items:
+        tag = "，系统层面" if i.system_level else ""
+        out.append(f"### {i.id} {i.name}（{LAYER_CN[i.layer]}层，缺省严重程度 {i.severity}{tag}）\n"
+                   f"模式：{i.pattern}\n"
+                   "怎么认出来：\n" + "\n".join(f"- {x}" for x in i.look_for) + "\n"
+                   "不算问题：\n" + "\n".join(f"- {x}" for x in i.not_a_problem) + "\n"
+                   f"真实病例：{i.case}")
+    return "\n\n".join(out)
+
+
+def build_prompt(items: list[Item], chunk: Chunk, cfg: Config, code_lines: list[str] | None = None) -> str:
+    decl = []
+    if cfg.alert_entrypoints:
+        decl.append("这个项目发告警、发通知用的是：" + "、".join(f"`{x}`" for x in cfg.alert_entrypoints) + "。调用了它们就算有主动通知。")
+    if cfg.guard_helpers:
+        decl.append("这个项目做防重复、重试、超时等防护用的是：" + "、".join(f"`{x}`" for x in cfg.guard_helpers) + "。用了它们就算有对应的防护。")
+    code = ""
+    if code_lines is not None:
+        body = "\n".join(f"{n}: {code_lines[n - 1]}" for n in range(chunk.start, min(chunk.end, len(code_lines)) + 1))
+        code = f"## 范围内的代码（每行开头是行号，不属于代码）\n\n<code>\n{body}\n</code>"
+    filled = {"file": chunk.file, "start": str(chunk.start), "end": str(chunk.end),
+              "declarations": ("## 项目的约定\n\n" + "\n".join(decl)) if decl else "", "checklist": _checklist_text(items), "code": code}
+    text = _TEMPLATE.read_text(encoding="utf-8")
+    for key in ("declarations", "checklist", "file", "start", "end"):     # code 最后填，里面出现 {{…}} 也不会被再次替换
+        text = text.replace("{{" + key + "}}", filled[key])
+    return text.replace("{{code}}", filled["code"]).strip() + "\n"
+
+
+def head_commit(root: Path) -> str | None:
+    try:
+        r = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    out = r.stdout.decode("ascii", errors="replace").strip()
+    return out if r.returncode == 0 and len(out) == 40 else None
+
+
+def _merge(ranges: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    out: list[tuple[int, int]] = []
+    for a, b in sorted(ranges):
+        if out and a <= out[-1][1] + 1:
+            out[-1] = (out[-1][0], max(out[-1][1], b))
+        else:
+            out.append((a, b))
+    return out
+
+
+def run_deep(root: Path, targets: list[SourceFile], *, backend: Backend, items: list[Item], cfg: Config,
+             store: DeepStore, force: bool = False, on_event=None, should_stop=None) -> list[FileDeep]:
+    from code_analyze.knowledge import checklist_version
+
+    emit = on_event or (lambda e: None)
+    version, decls, by_id = checklist_version(items), declarations_of(cfg), {i.id: i for i in items}
+    plan = []
+    for sf in targets:
+        funcs = measure_file(sf)
+        plan.append((sf, funcs, file_lines(sf), make_chunks(sf, funcs, cfg.chunk_max_lines)))
+    every = [c for _, _, _, chunks in plan for c in chunks]
+    keys = {id(c): store.chunk_key(c, version, backend.id, decls) for c in every}
+    cached_now = 0 if force else sum(store.read_chunk(keys[id(c)]) is not None for c in every)
+    emit({"event": "start", "chunks": len(every), "cached": cached_now})
+
+    commit, done, failures, halted = head_commit(root), 0, 0, False
+    results: list[FileDeep] = []
+    for sf, funcs, lines, chunks in plan:
+        covered, uncovered, found, dropped = [], [], [], 0
+        for chunk in chunks:
+            if not halted and should_stop is not None and should_stop():
+                halted = True
+            if halted:
+                uncovered.append((chunk.start, chunk.end))
+                continue
+            raw = None if force else store.read_chunk(keys[id(chunk)])
+            was_cached = raw is not None
+            if raw is None:
+                try:
+                    answer = backend.analyze(prompt=build_prompt(items, chunk, cfg, lines), schema=FINDINGS_SCHEMA,
+                                             cwd=Path(root), timeout_s=cfg.deep_timeout_s)
+                    raw = answer.get("findings") if isinstance(answer, dict) else None
+                    if not isinstance(raw, list):
+                        raise BackendError("bad_output", "AI 返回的结果里没有发现列表")
+                except BackendError as e:
+                    if e.kind == "not_found":
+                        raise
+                    emit({"event": "error", "kind": e.kind, "message": str(e)})
+                    uncovered.append((chunk.start, chunk.end))
+                    failures += 1
+                    if failures >= MAX_FAILURES_IN_A_ROW:
+                        halted = True
+                    continue
+                store.write_chunk(keys[id(chunk)], raw)
+            failures = 0
+            kept, lost = validate(raw, chunk, lines, funcs, by_id)
+            found += kept
+            dropped += lost
+            covered.append((chunk.start, chunk.end))
+            done += 1
+            emit({"event": "chunk", "file": sf.path, "done": done, "total": len(every), "findings": len(kept), "cached": was_cached})
+        fd = FileDeep(
+            path=sf.path, status="partial" if uncovered else "checked", digest=sf.digest, commit=commit,
+            checked_at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), backend=backend.id,
+            covered=_merge(covered), uncovered=_merge(uncovered), findings=sorted(dedupe(found), key=lambda f: f.line), dropped=dropped)
+        # 这次一块都没查成、而以前有过结果时，留着以前的结果，不拿空结果去盖它
+        if fd.covered or not chunks or sf.path not in store.load_state():
+            store.save_file(fd)
+        results.append(fd)
+        emit({"event": "file", "path": sf.path, "status": fd.status})
+    return results
