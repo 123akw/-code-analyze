@@ -24,6 +24,7 @@ export interface ScoreRow { label: string; value: string; tag: string; width: nu
 export interface FindingRow { fp: string; sev: string; tone: Tone; title: string; where: string; stale: string; on: boolean }
 export interface HotRow { path: string; lines: string; churn: string | null; health: string; grade: string; tone: Tone; status: string; by: string; button: string; action: string; why: string[] }
 export interface GapRow { layer: string; count: number; names: string }
+export interface IgnoredItem { fp: string; title: string; where: string; reason: string }
 /** 没有结果可看时占满整个侧边栏的说明。 */
 export interface Screen { title?: string; tone?: Tone; lines: string[]; dim?: string; detail?: string; busy?: boolean; buttons: Btn[] }
 /** 压在结果上方的一块：深查前确认、深查中、深查用不了、深查中断。 */
@@ -47,7 +48,8 @@ export interface SidebarModel {
   hotNote?: string                  // 为什么没有修改次数
   findNote?: string                 // AI 报了、但引用对不上代码而没采用的条数
   gaps: GapRow[]
-  open: { first: boolean; hot: boolean; find: boolean; gap: boolean }
+  ignored: IgnoredItem[]
+  open: { first: boolean; hot: boolean; find: boolean; gap: boolean; ign: boolean }
 }
 
 const SEV_CN: Record<Severity, string> = { high: '高', medium: '中', low: '低' }
@@ -105,7 +107,10 @@ function deductionText(d: Deduction): string {
   }
 }
 
-function panelOf(ui: UiState, countFor: (file: string) => number): Panel | undefined {
+/** kept：这个文件留下了几条发现；recorded：这个文件有没有留下深查记录（一块都没查成就没有）。 */
+interface FileFacts { kept(file: string): number; recorded(file: string): boolean }
+
+function panelOf(ui: UiState, facts: FileFacts): Panel | undefined {
   const file = ui.deepTarget ?? ''
   switch (ui.view) {
     case 'confirm': {
@@ -135,10 +140,10 @@ function panelOf(ui: UiState, countFor: (file: string) => number): Panel | undef
         lines: [ui.detail ?? '深查要把代码交给一个 AI 来读。这台机器上没找到 Claude Code 和 Codex，也还没配置接口。体检不受影响，照常可用。'],
         buttons: [{ label: '选择 AI', action: 'chooseAI', primary: true }, { label: '先不查', action: 'cancelDeep' }] }
     case 'broken': {
-      const kept = countFor(file)
+      const kept = facts.kept(file)
       const why = (ui.detail ?? '深查没有跑完').replace(/[。.\s]+$/, '')
       return { border: 'err', title: '深查中断了',
-        lines: [`${why}。${kept > 0 ? `已经查到的 ${kept} 条发现留着，` : ''}${file} 标成「没查完」。`],
+        lines: [facts.recorded(file) ? `${why}。${kept > 0 ? `已经查到的 ${kept} 条发现留着，` : ''}${file} 标成「没查完」。` : `${why}。${file} 这次没有查出结果。`],
         buttons: [{ label: '接着查', action: 'confirmDeep', primary: true }, { label: '先这样', action: 'cancelDeep' }] }
     }
     default:
@@ -146,13 +151,13 @@ function panelOf(ui: UiState, countFor: (file: string) => number): Panel | undef
   }
 }
 
-function noteOf(ui: UiState, countFor: (file: string) => number): SidebarModel['note'] {
+function noteOf(ui: UiState, facts: FileFacts): SidebarModel['note'] {
   const file = ui.deepTarget ?? ''
   const ok = { button: '知道了', action: 'clearNote' }
   switch (ui.note) {
-    case 'done': return { text: `查完了：${file} 共查出 ${countFor(file)} 条发现。`, ...ok }
+    case 'done': return { text: `查完了：${file} 共查出 ${facts.kept(file)} 条发现。`, ...ok }
     case 'clean': return { text: `查完了：${file} 里没发现清单上的问题。`, ...ok }
-    case 'stopped': return { text: `已停止。${file} 只查了一部分，标成「没查完」，已查到的发现留着。`, ...ok }
+    case 'stopped': return { text: facts.recorded(file) ? `已停止。${file} 只查了一部分，标成「没查完」，已查到的发现留着。` : `已停止。${file} 这次还没查出结果，没有留下记录。`, ...ok }
     case 'ignored': return { text: '已忽略 1 条，不再显示，也不再扣分。记录存在项目里，同事拉代码后同样生效。', button: '撤销', action: 'undoIgnore' }
     default: return undefined
   }
@@ -164,13 +169,17 @@ export function sortFindings(findings: Finding[]): Finding[] {
 
 export function buildSidebar(report: Report | null, ui: UiState): SidebarModel {
   const hasResults = report !== null && RESULT_VIEWS.includes(ui.view)
-  const open = { first: !ui.collapsed.first, hot: !ui.collapsed.hot, find: !ui.collapsed.find, gap: !ui.collapsed.gap }
-  const countFor = (file: string) => (report ? report.findings.filter(f => f.file === file).length : 0)
+  // 「已忽略」平时收着，点了才展开；别的几栏平时开着
+  const open = { first: !ui.collapsed.first, hot: !ui.collapsed.hot, find: !ui.collapsed.find, gap: !ui.collapsed.gap, ign: ui.collapsed.ign === false }
+  const facts: FileFacts = {
+    kept: file => (report ? report.findings.filter(f => f.file === file).length : 0),
+    recorded: file => !!report?.files.find(f => f.path === file)?.deep,
+  }
   const base: SidebarModel = {
     view: ui.view, canScan: hasResults, hasResults, open,
     screen: report === null && ui.view === 'result' ? screenOf({ ...ui, view: 'empty' }) : screenOf(ui),
-    panel: panelOf(ui, countFor),
-    total: null, cover: '0%', scores: [], first: [], hot: [], findings: [], findSummary: '', gaps: [],
+    panel: panelOf(ui, facts),
+    total: null, cover: '0%', scores: [], first: [], hot: [], findings: [], findSummary: '', gaps: [], ignored: [],
   }
   if (!hasResults || report === null) return base
 
@@ -212,7 +221,7 @@ export function buildSidebar(report: Report | null, ui: UiState): SidebarModel {
 
   return {
     ...base,
-    note: noteOf(ui, countFor),
+    note: noteOf(ui, facts),
     total: s.total === null ? null : String(s.total),
     cover: `${Math.round(s.coverage * 100)}%`,
     scores,
@@ -225,5 +234,6 @@ export function buildSidebar(report: Report | null, ui: UiState): SidebarModel {
       : report.shallow ? '这是浅克隆，提交历史不全，没有算修改次数，热点只按代码有多乱来排。' : undefined,
     findNote: report.dropped > 0 ? `AI 另外报了 ${report.dropped} 条，引用的代码在文件里对不上，没有采用。` : undefined,
     gaps,
+    ignored: (report.ignored ?? []).map(i => ({ fp: i.fingerprint, title: i.title, where: `${i.file}:${i.line}`, reason: i.reason })),
   }
 }

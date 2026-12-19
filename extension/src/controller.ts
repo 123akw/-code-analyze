@@ -14,6 +14,10 @@ export interface Host {
   chooseAI(): Promise<void>
   aiLabel(): Promise<{ label: string | undefined; sendsTo: string | undefined }>
   askReason(): Promise<string | undefined>
+  /** 这条发现现在在第几行（人改过代码以后，行号和结果里记的不一样）。 */
+  liveLine(fingerprint: string, line: number): number
+  /** 这个文件在编辑器里有没有没保存的改动。 */
+  unsaved(file: string): boolean
 }
 
 export interface EngineLike {
@@ -27,7 +31,8 @@ export interface EngineLike {
   lastError: string
 }
 
-const SECTIONS = ['first', 'hot', 'find', 'gap']
+const SECTIONS = ['first', 'hot', 'find', 'gap', 'ign']
+const CLOSED_AT_FIRST = ['ign']          // 平时收着的栏
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 
 export class Controller {
@@ -51,6 +56,7 @@ export class Controller {
     clearNote: () => { this.ui.note = undefined; this.lastIgnored = undefined; this.render() },
     ignore: arg => this.ignore(arg),
     undoIgnore: () => this.undoIgnore(),
+    unignore: arg => this.unignore(arg),
     recheck: () => this.start(),
     openSettings: () => this.host.openSettings(),
     chooseAI: () => this.chooseAI(),
@@ -145,6 +151,10 @@ export class Controller {
   /** force：不用上次的结果，全部重查。 */
   private async askDeep(target?: string, force = false): Promise<void> {
     if (!target || this.busy()) return
+    if (this.host.unsaved(target)) {         // 引擎读的是磁盘上的文件，查出来的行号会和眼前的对不上
+      this.host.info(`${target} 有没保存的改动。深查读的是存盘后的内容，先保存再查。`)
+      return
+    }
     if (!this.report && !(await this.scan())) return
     try {
       const doctor = await this.engine.doctor()
@@ -228,13 +238,14 @@ export class Controller {
     if (!f) return
     this.ui.selected = f.fingerprint
     this.render()
-    if (await this.host.openAt(f.file, f.line)) this.host.showHover()
+    if (await this.host.openAt(f.file, this.host.liveLine(f.fingerprint, f.line))) this.host.showHover()
     else this.host.info('这个位置已经找不到了，重新体检后再看')
   }
 
   private toggle(key?: string): void {
     if (!key || !SECTIONS.includes(key)) return
-    this.ui.collapsed = { ...this.ui.collapsed, [key]: !this.ui.collapsed[key] }
+    const now = this.ui.collapsed[key] ?? CLOSED_AT_FIRST.includes(key)
+    this.ui.collapsed = { ...this.ui.collapsed, [key]: !now }
     this.render()
   }
 
@@ -273,6 +284,19 @@ export class Controller {
     }
     this.lastIgnored = undefined
     this.ui = { ...this.ui, note: undefined, selected: this.report?.findings.some(f => f.fingerprint === fingerprint) ? fingerprint : undefined }
+    this.render()
+  }
+
+  /** 从「已忽略」那一栏里恢复指定的一条。 */
+  private async unignore(fingerprint?: string): Promise<void> {
+    if (!fingerprint) return
+    try {
+      this.setReport(await this.engine.unignore(fingerprint))
+    } catch (e) {
+      this.host.info(`没恢复成：${message(e)}`)
+      return
+    }
+    if (this.lastIgnored === fingerprint) { this.lastIgnored = undefined; this.ui.note = undefined }
     this.render()
   }
 

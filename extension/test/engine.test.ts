@@ -82,7 +82,7 @@ describe('engine', () => {
   })
   it('ignore passes the reason as one argument even with spaces and quotes', async () => {
     await engine.ignore('abc', '有意为之 "见 #12"')
-    expect(calls()[0].argv).toEqual(['ignore', 'abc', '--reason', '有意为之 "见 #12"', '--root', tmp])
+    expect(calls()[0].argv).toEqual(['ignore', 'abc', '--reason=有意为之 "见 #12"', '--root', tmp])
     await engine.unignore('abc')
     expect(calls()[1].argv).toEqual(['unignore', 'abc', '--root', tmp])
   })

@@ -6,6 +6,7 @@ import * as vscode from 'vscode'
 import { aiLabel, backendEnv, runChooseAI, type AiSettings, type AiStore, type AiUi } from './ai'
 import { Controller, type EngineLike, type Host } from './controller'
 import { findingsAt, toDiagnostics } from './editorLink'
+import { LiveLines } from './liveLines'
 import { Engine } from './engine'
 import { bundledLaunch, candidates, findPython, probeVersion } from './python'
 import { hoverMarkdown } from './render'
@@ -59,7 +60,7 @@ class LazyEngine implements EngineLike {
 const SECRET = 'codeAnalyze.apiKey'
 const SETTING: Record<keyof AiSettings, string> = { ai: 'ai', baseUrl: 'api.baseUrl', model: 'api.model', claudeModel: 'claudeCode.model', codexModel: 'codex.model' }
 
-/** 设置存在 VS Code 的用户设置里，密钥只存进系统钥匙串。 */
+/** 设置存在 VS Code 的用户设置里，密钥只存进系统钥匙串，一个接口地址一把。 */
 function aiStore(context: vscode.ExtensionContext): AiStore {
   const cfg = () => vscode.workspace.getConfiguration('codeAnalyze')
   const text = (key: keyof AiSettings) => cfg().get<string>(SETTING[key]) ?? ''
@@ -73,8 +74,8 @@ function aiStore(context: vscode.ExtensionContext): AiStore {
         await cfg().update(SETTING[key], value, vscode.ConfigurationTarget.Global)
       }
     },
-    getKey: async () => context.secrets.get(SECRET),
-    setKey: async key => { await context.secrets.store(SECRET, key) },
+    getKey: async slot => context.secrets.get(`${SECRET}:${slot}`),
+    setKey: async (slot, key) => { await context.secrets.store(`${SECRET}:${slot}`, key) },
   }
 }
 
@@ -110,6 +111,9 @@ async function codexModelCache(): Promise<string | undefined> {
 
 const NO_DOCTOR: Doctor = { engine: '', python: '', git: false, backends: [], selected: null }
 
+/** 关窗口时把还在跑的深查停掉。 */
+let shutdown: (() => void) | undefined
+
 export function activate(context: vscode.ExtensionContext): void {
   const folder = vscode.workspace.workspaceFolders?.[0]
   let controller: Controller | undefined
@@ -144,25 +148,28 @@ export function activate(context: vscode.ExtensionContext): void {
   }
 
   // 发现落到代码上：波浪线（诊断）、悬浮说明、小灯泡。都用编辑器自带的，不另画页面。
-  let findings: Finding[] = []
+  // 行号用 live 里的：人接着改代码，波浪线和悬浮说明要跟着那行代码走。
+  const live = new LiveLines()
   const diagnostics = vscode.languages.createDiagnosticCollection('代码体检')
   const LEVEL = { error: vscode.DiagnosticSeverity.Error, warning: vscode.DiagnosticSeverity.Warning, info: vscode.DiagnosticSeverity.Information }
   const pickedLine = vscode.window.createTextEditorDecorationType({ isWholeLine: true, backgroundColor: new vscode.ThemeColor('diffEditor.removedLineBackground') })
   let decorated: vscode.TextEditor | undefined
   const clearPicked = () => { decorated?.setDecorations(pickedLine, []); decorated = undefined }
+  const uriOf = (file: string) => vscode.Uri.file(path.join(root, file))
+  const openDoc = (file: string) => { const key = uriOf(file).toString(); return vscode.workspace.textDocuments.find(d => d.uri.toString() === key) }
+  const linesOf = (doc: vscode.TextDocument): string[] => Array.from({ length: doc.lineCount }, (_, i) => doc.lineAt(i).text)
 
-  const showFindings = (next: Finding[]) => {
-    findings = next
-    clearPicked()
-    diagnostics.clear()
-    for (const [file, specs] of toDiagnostics(next)) {
-      const uri = vscode.Uri.file(path.join(root, file))
-      const doc = vscode.workspace.textDocuments.find(d => d.uri.toString() === uri.toString())
-      diagnostics.set(uri, specs.map(spec => {
+  /** 画波浪线：只给一个文件名就只重画那个文件。 */
+  const draw = (only?: string) => {
+    const all = toDiagnostics(live.current())
+    if (only === undefined) diagnostics.clear()
+    for (const file of only === undefined ? [...all.keys()] : [only]) {
+      const doc = openDoc(file)
+      diagnostics.set(uriOf(file), (all.get(file) ?? []).map(spec => {
         const at = spec.line - 1
         const range = doc && at >= 0 && at < doc.lineCount
           ? new vscode.Range(at, doc.lineAt(at).firstNonWhitespaceCharacterIndex, at, doc.lineAt(at).text.length)
-          : new vscode.Range(Math.max(0, at), 0, Math.max(0, at), 999)
+          : new vscode.Range(Math.max(0, at), 0, Math.max(0, at), 999)      // 文件没打开：先画整行，打开时再按内容对准
         const d = new vscode.Diagnostic(range, spec.message, LEVEL[spec.severity])
         d.source = '代码体检'
         d.code = spec.code
@@ -171,10 +178,41 @@ export function activate(context: vscode.ExtensionContext): void {
     }
   }
 
+  const showFindings = (next: Finding[]) => {
+    live.reset(next)
+    clearPicked()
+    for (const doc of vscode.workspace.textDocuments) {       // 已经开着的文件：按现在的内容对一下位置（可能有没保存的改动）
+      const rel = relOf(doc.uri)
+      if (rel && live.touches(rel)) live.sync(rel, linesOf(doc))
+    }
+    draw()
+  }
+
   const here = (doc: vscode.TextDocument, line: number): Finding[] => {
     const rel = relOf(doc.uri)
-    return rel ? findingsAt(findings, rel, line + 1) : []
+    return rel ? findingsAt(live.current(), rel, line + 1) : []
   }
+
+  context.subscriptions.push(
+    vscode.workspace.onDidChangeTextDocument(e => {
+      const rel = relOf(e.document.uri)
+      if (!rel || !e.contentChanges.length || !live.touches(rel)) return
+      live.edit(rel, e.contentChanges.map(c => ({ startLine: c.range.start.line, startChar: c.range.start.character, endLine: c.range.end.line, endChar: c.range.end.character, text: c.text })), linesOf(e.document))
+      draw(rel)
+    }),
+    vscode.workspace.onDidOpenTextDocument(doc => {
+      const rel = relOf(doc.uri)
+      if (!rel || !live.touches(rel)) return
+      live.sync(rel, linesOf(doc))
+      draw(rel)
+    }),
+    vscode.workspace.onDidCloseTextDocument(doc => {
+      const rel = relOf(doc.uri)
+      if (!rel || !live.touches(rel)) return
+      live.forget(rel)
+      draw(rel)
+    }),
+  )
 
   context.subscriptions.push(
     diagnostics,
@@ -230,9 +268,13 @@ export function activate(context: vscode.ExtensionContext): void {
     askReason: async () => vscode.window.showInputBox({
       title: '代码体检', prompt: '为什么不算问题？写一句，同事以后也看得到。', placeHolder: '比如：这里的重试由上一层统一做了', ignoreFocusOut: true,
     }),
+    liveLine: (fingerprint, line) => live.lineOf(fingerprint, line),
+    unsaved: file => openDoc(file)?.isDirty ?? false,
   }
 
   controller = new Controller(engine, host)
+  shutdown = () => { void controller?.handle('stopDeep') }
+  context.subscriptions.push({ dispose: () => shutdown?.() })
   const act = async (action: string, arg?: string, showSidebar = true) => {
     if (!started) { started = true; await controller!.init() }
     if (showSidebar) await vscode.commands.executeCommand(`${SidebarView.id}.focus`)
@@ -263,6 +305,12 @@ export function activate(context: vscode.ExtensionContext): void {
       }
     }),
   )
+
+  // 一激活就把上次的结果读出来：重启以后不用点开侧边栏，代码上的波浪线也在
+  if (!started) { started = true; void controller.init() }
 }
 
-export function deactivate(): void {}
+export function deactivate(): void {
+  shutdown?.()
+  shutdown = undefined
+}

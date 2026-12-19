@@ -20,7 +20,7 @@ function fakeStore(initial: Partial<AiSettings>, key?: string) {
     get: () => ({ ...s }),
     set: async patch => { s = { ...s, ...patch } },
     getKey: async () => k,
-    setKey: async v => { k = v },
+    setKey: async (_slot, v) => { k = v },
   }
   return store
 }
@@ -70,14 +70,14 @@ describe('ai', () => {
     for (const answers of [[2, undefined], [2, 'https://h/v1', undefined], [2, 'https://h/v1', 'm', undefined]]) {
       const store = fakeStore({})
       expect(await runChooseAI(store, doctor({}), scripted(answers).ui)).toBe(false)
-      expect(store.get()).toEqual(NONE); expect(await store.getKey()).toBeUndefined()
+      expect(store.get()).toEqual(NONE); expect(await store.getKey('')).toBeUndefined()
     }
   })
   it('custom endpoint: address, model, then the key hidden; all three saved together', async () => {
     const store = fakeStore({})
     const s = scripted([2, 'https://api.example.com/v1', 'my-model', 'sk-9'])
     expect(await runChooseAI(store, doctor({}), s.ui)).toBe(true)
-    expect(store.get()).toMatchObject({ ai: 'api', baseUrl: 'https://api.example.com/v1', model: 'my-model' }); expect(await store.getKey()).toBe('sk-9')
+    expect(store.get()).toMatchObject({ ai: 'api', baseUrl: 'https://api.example.com/v1', model: 'my-model' }); expect(await store.getKey('https://api.example.com')).toBe('sk-9')
     expect(s.asked.at(-1)).toContain('（隐藏）')
   })
   it('a bad address or an empty model or key is refused', async () => {

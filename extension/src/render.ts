@@ -77,7 +77,12 @@ function results(m: SidebarModel): string {
     ? section('gap', m.open.gap, '缺的环节', '', '', `<div class="gaps">${m.gaps.map(g =>
         `<div class="gap"><span>${esc(g.layer)}</span><span class="dim">${g.count} 处</span><span>${esc(g.names)}</span></div>`).join('')}</div>`)
     : ''
-  return `<div class="results">${top}${first}${hot}${find}${gap}</div>`
+  const ign = m.ignored.length
+    ? section('ign', m.open.ign, '已忽略', '', `${m.ignored.length} 条`, `<div>${m.ignored.map(i =>
+        `<div class="hot"><div class="col"><span>${esc(i.title)}</span><span class="meta"><span class="mono">${esc(i.where)}</span></span>`
+        + `<span class="dim">原因：${esc(i.reason)}</span></div><button class="sub" data-action="unignore" data-arg="${esc(i.fp)}">恢复</button></div>`).join('')}</div>`)
+    : ''
+  return `<div class="results">${top}${first}${hot}${find}${gap}${ign}</div>`
 }
 
 export function renderSidebar(m: SidebarModel): string {

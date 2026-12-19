@@ -24,7 +24,9 @@ mkdirSync(vendor, { recursive: true })
 cpSync(path.join(repo, 'src', 'code_analyze'), path.join(engine, 'code_analyze'), { recursive: true })
 
 // 2. 依赖：装成纯文件，不编译、不带可执行入口
-execFileSync('uv', ['pip', 'install', '--quiet', '--target', vendor, '--no-compile', '--python-version', '3.9', 'lizard'], { stdio: 'inherit', cwd: repo })
+// 版本写死：每次打出来的包里是同一份依赖，和 THIRD_PARTY_NOTICES.md 里写的对得上。要升级就两处一起改。
+const PINNED = ['lizard==1.26.2', 'pathspec==1.1.1', 'pygments==2.21.0']
+execFileSync('uv', ['pip', 'install', '--quiet', '--target', vendor, '--no-compile', '--python-version', '3.9', ...PINNED], { stdio: 'inherit', cwd: repo })
 
 // 3. 清掉用不着的
 rmSync(path.join(vendor, 'bin'), { recursive: true, force: true })

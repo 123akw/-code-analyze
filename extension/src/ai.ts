@@ -8,8 +8,9 @@ export interface AiSettings { ai: 'auto' | AiKind; baseUrl: string; model: strin
 export interface AiStore {
   get(): AiSettings
   set(patch: Partial<AiSettings>): Promise<void>
-  getKey(): Promise<string | undefined>
-  setKey(key: string): Promise<void>
+  /** slot 见 keySlot：一个接口地址一把密钥。 */
+  getKey(slot: string): Promise<string | undefined>
+  setKey(slot: string, key: string): Promise<void>
 }
 
 /** 把 VS Code 的选择框和输入框隔在外面。pick 返回选了第几项，取消返回 undefined。 */
@@ -31,6 +32,14 @@ const CLAUDE_ALIASES = [
 
 function hostOf(baseUrl: string): string | undefined {
   try { return new URL(baseUrl).hostname || undefined } catch { return undefined }
+}
+
+/** 密钥存在哪个格子里：按接口的协议、主机和端口分。地址换到别家，取不到原来那把，也就不会把它发过去。 */
+export function keySlot(baseUrl: string): string {
+  try {
+    const u = new URL(baseUrl.trim())
+    return /^https?:$/.test(u.protocol) && u.host ? `${u.protocol}//${u.host}` : ''
+  } catch { return '' }
 }
 
 /** 设置是「自动」时，实际会用哪一个：听引擎的。 */
@@ -99,7 +108,8 @@ export async function backendEnv(store: AiStore): Promise<Record<string, string>
   if (s.ai === 'api') {
     env.CODE_ANALYZE_API_BASE_URL = s.baseUrl.trim()
     env.CODE_ANALYZE_MODEL = s.model.trim()
-    const key = await store.getKey()
+    const slot = keySlot(s.baseUrl)
+    const key = slot ? await store.getKey(slot) : undefined
     if (key) env.CODE_ANALYZE_API_KEY = key
     return env
   }
@@ -141,7 +151,7 @@ async function chooseApi(store: AiStore, ui: AiUi): Promise<boolean> {
   const key = await ui.input({ prompt: '密钥（只存进系统钥匙串，不会写进项目文件；被查的代码会发到你填的地址）', placeholder: '只存进系统钥匙串', password: true, validate: v => (v.trim() ? undefined : '密钥不能空') })
   if (key === undefined) return false
   // 三样都填完才一起存；中途取消什么都不留
-  await store.setKey(key.trim())
+  await store.setKey(keySlot(baseUrl), key.trim())
   await store.set({ ai: 'api', baseUrl: baseUrl.trim(), model: model.trim() })
   return true
 }

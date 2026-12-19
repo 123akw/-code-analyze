@@ -27,6 +27,7 @@ if (cmd === 'doctor') {
 } else if (cmd === 'deep') {
   // 真引擎也是先装好信号处理再开始报进度
   if (process.env.FAKE_SLOW) process.on('SIGTERM', () => { say({ event: 'done', status: 'partial', findings: 0 }); process.exit(4) })
+  if (process.env.FAKE_STDERR) process.stderr.write(process.env.FAKE_STDERR + '\n')
   say({ event: 'start', chunks: 1, cached: 0 })
   if (process.env.FAKE_SLOW) {
     setInterval(() => {}, 1000)

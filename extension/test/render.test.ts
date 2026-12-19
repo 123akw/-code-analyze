@@ -63,7 +63,7 @@ describe('renderSidebar', () => {
     const na2 = html({ view: 'noai', deepTarget: 'a.py', detail: 'Codex 的登录失效了，请在终端里重新登录 Codex 后再试。' })
     expect(na2).toContain('深查用不了'); expect(na2).toContain('登录失效了'); expect(na2).not.toContain('这台机器上没找到')
     const br = html({ view: 'broken', deepTarget: 'web/server.py', detail: 'Claude Code 超过 600 秒没有回应' })
-    expect(br).toContain('深查中断了'); expect(br).toContain('Claude Code 超过 600 秒没有回应'); expect(br).toContain('web/server.py 标成「没查完」')
+    expect(br).toContain('深查中断了'); expect(br).toContain('Claude Code 超过 600 秒没有回应'); expect(br).toContain('web/server.py 这次没有查出结果')
     expect(br).toContain('接着查'); expect(br).toContain('先这样')
     const sc = html({ view: 'scanning' }, null)
     expect(sc).toContain('正在体检'); expect(sc).not.toContain('data-action="scan"')

@@ -76,6 +76,7 @@ export class Engine {
   deep(target: string, onEvent: (e: DeepEvent) => void, force = false): { done: Promise<number>; stop(): void } {
     let child: ReturnType<typeof spawn> | undefined
     let stopped = false
+    this.lastError = ''          // 上一次深查说的话不带到这一次
     const done = (async () => {
       child = await this.start(['deep', '--json-events', ...(force ? ['--force'] : []), '--root', this.root, '--', target], true)
       if (stopped) child.kill('SIGTERM')
@@ -108,7 +109,7 @@ export class Engine {
   lastError = ''
 
   async ignore(fingerprint: string, reason: string): Promise<Report> {
-    await this.ok(['ignore', fingerprint, '--reason', reason, '--root', this.root])
+    await this.ok(['ignore', fingerprint, `--reason=${reason}`, '--root', this.root])      // 写成一个参数：原因以 - 开头也不会被当成选项
     return this.freshReport()
   }
 

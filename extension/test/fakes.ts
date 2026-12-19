@@ -86,6 +86,8 @@ export class FakeHost implements Host {
   chooseCalls = 0
   settingsCalls = 0
   ai: { label: string | undefined; sendsTo: string | undefined } = { label: 'Claude Code', sendsTo: undefined }
+  live: Record<string, number> = {}
+  unsavedFiles = new Set<string>()
   post(html: string) { this.htmls.push(html) }
   async openAt(file: string, line: number) { this.calls.push(['openAt', file, line]); return this.openAtResult }
   showHover() { this.calls.push(['showHover']) }
@@ -95,6 +97,8 @@ export class FakeHost implements Host {
   async chooseAI() { this.chooseCalls++ }
   async aiLabel() { return this.ai }
   async askReason() { return this.reason }
+  liveLine(fingerprint: string, line: number) { return this.live[fingerprint] ?? line }
+  unsaved(file: string) { return this.unsavedFiles.has(file) }
 }
 
 /** 往结果里加两条 web/server.py 的发现，当作深查查出来的。 */

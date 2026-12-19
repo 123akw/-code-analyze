@@ -30,6 +30,9 @@ export interface Finding {
   status: 'active' | 'stale' | 'recheck'
 }
 
+/** 一条被忽略的发现：是什么、在哪、为什么不算。 */
+export interface IgnoredRow { fingerprint: string; file: string; line: number; item: string; title: string; reason: string; at: string }
+
 export interface Deduction { metric: string; points: number; threshold: number; value: number; where: string }
 
 export interface FileDeep {
@@ -69,6 +72,7 @@ export interface Report {
   hotspots: string[]
   findings: Finding[]
   ignored_count: number
+  ignored?: IgnoredRow[]
   dropped: number
   gaps: { layer: Layer; item: string; name: string; count: number }[]
 }

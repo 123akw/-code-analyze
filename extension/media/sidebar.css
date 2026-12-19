@@ -49,6 +49,9 @@ section { border-top: 1px solid var(--line); }
 .sec { display: flex; width: 100%; gap: 6px; align-items: center; padding: 6px 12px; font-weight: 600; }
 .sec:hover, .row:hover { background: var(--vscode-list-hoverBackground); }
 .sec .aside { font-weight: 400; color: var(--vscode-descriptionForeground); }
+/* 侧边栏拖窄时：标题不被挤成一个字一行，让后面的说明去换行 */
+.sec > span:not(.aside) { flex: 0 1 auto; text-align: left; }
+.sec .aside { flex: 1 1 0; min-width: 1em; text-align: left; }
 .chev { flex: none; }
 .chev.open { transform: rotate(90deg); }
 .row { display: flex; width: 100%; gap: 8px; padding: 6px 12px 6px 30px; align-items: flex-start; }
