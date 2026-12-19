@@ -1,0 +1,319 @@
+{
+  "schema": 1,
+  "engine_version": "0.1.0",
+  "root": "/work/shop",
+  "commit": "abc1234",
+  "generated_at": "2026-12-19T08:00:00Z",
+  "has_git": true,
+  "totals": {
+    "files": 5,
+    "lines": 14900
+  },
+  "scores": {
+    "health": 41,
+    "health_grade": "发臭",
+    "impl": 94,
+    "guard": 59,
+    "alert": 59,
+    "total": 59,
+    "capped": [
+      "guard",
+      "alert"
+    ],
+    "coverage": 0.18
+  },
+  "files": [
+    {
+      "path": "web/server.py",
+      "language": "python",
+      "lines": 4820,
+      "churn": 47,
+      "health": 22,
+      "grade": "屎山",
+      "deductions": [],
+      "deep": null
+    },
+    {
+      "path": "billing/batch.py",
+      "language": "python",
+      "lines": 1310,
+      "churn": 21,
+      "health": 38,
+      "grade": "屎山",
+      "deductions": [],
+      "deep": {
+        "status": "checked",
+        "backend": "claude-code:default",
+        "commit": "abc1234",
+        "checked_at": "2026-12-19T08:00:00Z",
+        "covered": [
+          [
+            1,
+            1310
+          ]
+        ],
+        "uncovered": [],
+        "impl": 88,
+        "guard": 70,
+        "alert": 88
+      }
+    },
+    {
+      "path": "orders/sync.py",
+      "language": "python",
+      "lines": 960,
+      "churn": 18,
+      "health": 47,
+      "grade": "发臭",
+      "deductions": [],
+      "deep": {
+        "status": "checked",
+        "backend": "claude-code:default",
+        "commit": "abc1234",
+        "checked_at": "2026-12-19T08:00:00Z",
+        "covered": [
+          [
+            1,
+            960
+          ]
+        ],
+        "uncovered": [],
+        "impl": 100,
+        "guard": 54,
+        "alert": 100
+      }
+    },
+    {
+      "path": "jobs/worker.py",
+      "language": "python",
+      "lines": 740,
+      "churn": 9,
+      "health": 55,
+      "grade": "发臭",
+      "deductions": [],
+      "deep": null
+    },
+    {
+      "path": "notify/alerts.ts",
+      "language": "typescript",
+      "lines": 410,
+      "churn": 15,
+      "health": 61,
+      "grade": "还行",
+      "deductions": [],
+      "deep": {
+        "status": "stale",
+        "backend": "claude-code:default",
+        "commit": "abc1234",
+        "checked_at": "2026-12-19T08:00:00Z",
+        "covered": [
+          [
+            1,
+            410
+          ]
+        ],
+        "uncovered": [],
+        "impl": 100,
+        "guard": 100,
+        "alert": 66
+      }
+    }
+  ],
+  "hotspots": [
+    "web/server.py",
+    "billing/batch.py",
+    "orders/sync.py",
+    "jobs/worker.py",
+    "notify/alerts.ts"
+  ],
+  "findings": [
+    {
+      "fingerprint": "f1a000000001",
+      "item": "G3",
+      "layer": "guard",
+      "severity": "high",
+      "file": "billing/batch.py",
+      "line": 212,
+      "function": "run_batch",
+      "quote": "        order.mark_failed(str(e))",
+      "title": "批量扣款没有熔断，同一个错连着出现也继续往下跑",
+      "how": "配置错了或对方接口挂了的时候，每一单都会报同一个错。循环不会停，整批几百单全部被标成失败。",
+      "first_seen_by": "customer",
+      "fix": "同一个错连续出现 3 次就停下这一批，剩下的单留着不动，并发一条告警，写明错误和已经处理的数量。",
+      "case": "一个批量功能 112 单连着报同一个错，程序一直跑到底。",
+      "status": "active",
+      "item_name": "批量没有熔断"
+    },
+    {
+      "fingerprint": "f2a000000002",
+      "item": "G2",
+      "layer": "guard",
+      "severity": "high",
+      "file": "orders/sync.py",
+      "line": 88,
+      "function": "push_order",
+      "quote": "        return retry(push_order, order)",
+      "title": "同步订单超时后直接重试，会重复建单",
+      "how": "对方其实已经建好了单，只是回话慢。重试会再建一张，同一个订单在对方系统里出现两次。",
+      "first_seen_by": "customer",
+      "fix": "重试前先按订单号查一次对方有没有这张单；或者带上不变的请求编号，让对方自己去重。",
+      "case": "网络超时被当成失败，重试后在外部系统里又建了一张单。",
+      "status": "active",
+      "item_name": "写外部不防重复"
+    },
+    {
+      "fingerprint": "f4a000000004",
+      "item": "A2",
+      "layer": "alert",
+      "severity": "high",
+      "file": "notify/alerts.ts",
+      "line": 57,
+      "function": "shouldPush",
+      "quote": "  return !MUTED.has(kind);",
+      "title": "「支付失败」整档不推送，接口超时也在这一档里",
+      "how": "接口超时、登录过期也被归进「支付失败」。系统出故障、一下失败上百单的时候，同样不会有人收到消息。",
+      "first_seen_by": "customer",
+      "fix": "把「单笔业务失败」和「接口连不上、登录失效」分成两档，只静音前一档。",
+      "case": "为了不吵关掉「单票没出价」的告警时，把「接口整段连不上」一起关了，143 票失败没人知道。",
+      "status": "stale",
+      "item_name": "静音范围过宽"
+    },
+    {
+      "fingerprint": "f3a000000003",
+      "item": "A1",
+      "layer": "alert",
+      "severity": "medium",
+      "file": "billing/batch.py",
+      "line": 240,
+      "function": "run_batch",
+      "quote": "    page.show_summary(failed=len(failed))",
+      "title": "整批失败只显示在页面上，不通知任何人",
+      "how": "失败数只出现在操作页面。发起的人关了页面，或者没回来看，就没人知道这一批失败了。",
+      "first_seen_by": "internal",
+      "fix": "失败数大于 0 时往告警通道发一条，写明是哪一批、失败几单、原因和该怎么办。",
+      "case": "一个手动发起的批量功能整批失败，一条消息都没推。",
+      "status": "active",
+      "item_name": "失败没有主动通知"
+    },
+    {
+      "fingerprint": "f5a000000005",
+      "item": "G1",
+      "layer": "guard",
+      "severity": "medium",
+      "file": "orders/sync.py",
+      "line": 41,
+      "function": "fetch_rate",
+      "quote": "    return requests.get(url).json()",
+      "title": "调运价接口没有设超时",
+      "how": "对方不回话时这里会一直等，后面排队的订单全部卡住，不报错，也不重试。",
+      "first_seen_by": "internal",
+      "fix": "加上超时，比如 10 秒；超时按失败处理并进入重试。",
+      "case": "一个后台程序等外部页面回话没有上限，卡了近 7 小时。",
+      "status": "active",
+      "item_name": "外部等待没有上限"
+    },
+    {
+      "fingerprint": "f6a000000006",
+      "item": "I1",
+      "layer": "impl",
+      "severity": "medium",
+      "file": "billing/batch.py",
+      "line": 131,
+      "function": "needs_attention",
+      "quote": "    return order.status == \"failed\"",
+      "title": "「要不要人处理」在两处的判断不一样",
+      "how": "这里只把「失败」算作要处理，报表那边把「待人工」也算进去。两边数字对不上，针对「失败」加的处理也漏掉了「待人工」的单。",
+      "first_seen_by": "internal",
+      "fix": "把「哪些状态算要人处理」写成一个函数，两处都调用它。",
+      "case": "同一类问题在一处记成「失败」、另一处记成「待人工」，后来的改动只拦住了其中一种。",
+      "status": "active",
+      "item_name": "口径不一致"
+    },
+    {
+      "fingerprint": "f7a000000007",
+      "item": "A5",
+      "layer": "alert",
+      "severity": "low",
+      "file": "notify/alerts.ts",
+      "line": 102,
+      "function": "pushBillingAlert",
+      "quote": "    text: \"对方还没出账单，稍后重试\",",
+      "title": "告警写「对方还没出账单」，实际是登录过期或接口超时",
+      "how": "收到告警的人会去等对方出账单，不会去处理真正的问题。",
+      "first_seen_by": "internal",
+      "fix": "按错误码分开写：401 写「登录失效，要重新登录」，504 写「接口连不上，稍后会自动重试」。",
+      "case": "告警写的是「还没出价」，实际是接口连不上。",
+      "status": "stale",
+      "item_name": "告警文案对不上"
+    },
+    {
+      "fingerprint": "f8a000000008",
+      "item": "G7",
+      "layer": "guard",
+      "severity": "low",
+      "file": "orders/sync.py",
+      "line": 156,
+      "function": "finish_order",
+      "quote": "    pass",
+      "title": "锁定订单失败时异常被吞，订单照样标成已完成",
+      "how": "锁定失败时什么都不做，订单状态仍然写成「已完成」，界面上看不出没锁住。",
+      "first_seen_by": "internal",
+      "fix": "锁定失败时不要标完成，把状态写成「没锁住」，并发一条告警。",
+      "case": "没锁回去，界面却显示「已锁回」。",
+      "status": "active",
+      "item_name": "异常被吞掉"
+    }
+  ],
+  "ignored_count": 0,
+  "dropped": 0,
+  "gaps": [
+    {
+      "layer": "impl",
+      "item": "I1",
+      "name": "口径不一致",
+      "count": 1
+    },
+    {
+      "layer": "guard",
+      "item": "G1",
+      "name": "外部等待没有上限",
+      "count": 1
+    },
+    {
+      "layer": "guard",
+      "item": "G2",
+      "name": "写外部不防重复",
+      "count": 1
+    },
+    {
+      "layer": "guard",
+      "item": "G3",
+      "name": "批量没有熔断",
+      "count": 1
+    },
+    {
+      "layer": "guard",
+      "item": "G7",
+      "name": "异常被吞掉",
+      "count": 1
+    },
+    {
+      "layer": "alert",
+      "item": "A1",
+      "name": "失败没有主动通知",
+      "count": 1
+    },
+    {
+      "layer": "alert",
+      "item": "A2",
+      "name": "静音范围过宽",
+      "count": 1
+    },
+    {
+      "layer": "alert",
+      "item": "A5",
+      "name": "告警文案对不上",
+      "count": 1
+    }
+  ]
+}

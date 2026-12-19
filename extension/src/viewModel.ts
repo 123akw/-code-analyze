@@ -1,0 +1,202 @@
+// 把引擎的结果和界面状态变成「侧边栏上要显示什么」。纯函数，不碰 VS Code。
+import type { Estimate, Finding, Report, Severity } from './types'
+
+export type View = 'empty' | 'scanning' | 'result' | 'confirm' | 'deep' | 'nopython' | 'noengine' | 'noai' | 'broken' | 'unreadable'
+
+export interface UiState {
+  view: View
+  selected?: string                 // 选中的发现的指纹
+  deepTarget?: string
+  estimate?: Estimate
+  aiLabel?: string
+  aiSendsTo?: string                // 用自配接口时，代码会发去的主机名
+  progress?: { done: number; total: number; findings: number }
+  note?: 'done' | 'clean' | 'stopped' | 'ignored'
+  detail?: string                   // 引擎或 AI 自己说的原因，原样给人看
+  collapsed: Record<string, boolean>
+}
+
+export type Tone = 'ok' | 'fg' | 'warn' | 'err' | 'dim'
+export interface Btn { label: string; action: string; arg?: string; primary?: boolean }
+export interface ScoreRow { label: string; value: string; tag: string; width: number; tone: Tone }
+export interface FindingRow { fp: string; sev: string; tone: Tone; title: string; where: string; stale: string; on: boolean }
+export interface HotRow { path: string; lines: string; churn: string | null; health: string; grade: string; tone: Tone; status: string; by: string; button: string }
+export interface GapRow { layer: string; count: number; names: string }
+/** 没有结果可看时占满整个侧边栏的说明。 */
+export interface Screen { title?: string; tone?: Tone; lines: string[]; dim?: string; detail?: string; busy?: boolean; buttons: Btn[] }
+/** 压在结果上方的一块：深查前确认、深查中、深查用不了、深查中断。 */
+export interface Panel { border: 'accent' | 'line' | 'warn' | 'err'; title: string; lines: string[]; warn?: string; dim?: string; bar?: number | 'busy'; buttons: Btn[] }
+
+export interface SidebarModel {
+  view: View
+  canScan: boolean
+  screen?: Screen
+  panel?: Panel
+  note?: { text: string; button: string; action: string }
+  hasResults: boolean
+  total: string | null
+  cover: string
+  scores: ScoreRow[]
+  first: FindingRow[]
+  hot: HotRow[]
+  findings: FindingRow[]
+  findSummary: string
+  findEmpty?: 'unchecked' | 'clean'
+  gaps: GapRow[]
+  open: { first: boolean; hot: boolean; find: boolean; gap: boolean }
+}
+
+const SEV_CN: Record<Severity, string> = { high: '高', medium: '中', low: '低' }
+const SEV_TONE: Record<Severity, Tone> = { high: 'err', medium: 'warn', low: 'dim' }
+const SEV_ORDER: Record<Severity, number> = { high: 0, medium: 1, low: 2 }
+export const LAYER_CN = { impl: '实现', guard: '防护', alert: '告警' } as const
+const LAYERS = ['impl', 'guard', 'alert'] as const
+const RESULT_VIEWS: View[] = ['result', 'confirm', 'deep', 'noai', 'broken']
+
+export const sevText = (s: Severity): string => SEV_CN[s] ?? '低'
+const fmt = (n: number): string => n.toLocaleString('en-US')
+const tone = (v: number): Tone => (v >= 80 ? 'ok' : v >= 60 ? 'fg' : v >= 40 ? 'warn' : 'err')
+
+/** 'claude-code:default' → 'Claude Code'。 */
+export function backendName(id: string | null | undefined): string {
+  const kind = (id ?? '').split(':')[0]
+  return kind === 'claude-code' ? 'Claude Code' : kind === 'codex' ? 'Codex' : kind === 'api' ? '自配接口' : kind
+}
+
+function screenOf(ui: UiState): Screen | undefined {
+  const again: Btn[] = [{ label: '重新检测', action: 'recheck', primary: true }, { label: '打开设置', action: 'openSettings' }]
+  switch (ui.view) {
+    case 'empty':
+      return { lines: ['这个项目还没体检过。'], dim: '体检只读代码和 git 记录，几秒出结果，不联网，也不用大模型。', buttons: [{ label: '开始体检', action: 'scan', primary: true }] }
+    case 'scanning':
+      return { lines: ['正在体检'], dim: '在算每个文件的大小、复杂度、重复代码和近 90 天的修改次数。', busy: true, buttons: [] }
+    case 'nopython':
+      return { title: '体检用不了：没找到 Python', tone: 'err', buttons: again,
+        lines: ['分析引擎已经随扩展装好，不用另外安装。它要用 Python 3.9 或更新的版本来运行，这台机器上没找到。',
+          '装好 Python 后点「重新检测」。Python 装在别的位置的话，在设置里填上它的路径。'] }
+    case 'noengine':
+      return { title: '体检用不了：分析引擎起不来', tone: 'err', buttons: again, detail: ui.detail,
+        lines: ['找到了 Python，但分析引擎没能启动。', '设置里填过引擎路径的话，先确认那个路径还在；没填过就重装一次扩展，再点「重新检测」。'] }
+    case 'unreadable':
+      return { title: '上次的体检结果读不了', tone: 'err', buttons: [{ label: '重新体检', action: 'scan', primary: true }],
+        lines: ['结果文件坏了，或者是别的版本写的。重新体检一次就好，深查过的结果和忽略记录都还在。'] }
+    default:
+      return undefined
+  }
+}
+
+function panelOf(ui: UiState, countFor: (file: string) => number): Panel | undefined {
+  const file = ui.deepTarget ?? ''
+  switch (ui.view) {
+    case 'confirm': {
+      const lines: string[] = []
+      if (ui.estimate) {
+        lines.push(`要读约 ${fmt(ui.estimate.lines)} 行，预计 ${Math.max(1, ui.estimate.minutes)} 分钟（估计值）。`)
+        if (ui.estimate.cached_chunks > 0) lines.push('其中一部分上次查过、代码没变，会直接用上次的结果。')
+      }
+      if (ui.aiLabel) lines.push(`用 ${ui.aiLabel} 来查。`)
+      return { border: 'accent', title: `深查 ${file}？`, lines,
+        warn: ui.aiSendsTo ? `被查的代码会发到 ${ui.aiSendsTo}。` : undefined,
+        dim: '会用掉这个 AI 的一部分额度。它只有读文件和搜索的权限，不改任何文件。',
+        buttons: [{ label: '开始深查', action: 'confirmDeep', primary: true }, { label: '换一个 AI', action: 'chooseAI' }, { label: '先不查', action: 'cancelDeep' }] }
+    }
+    case 'deep': {
+      const p = ui.progress
+      const pct = p && p.total > 0 ? Math.round((p.done / p.total) * 100) : 0
+      const tail = '可以接着干别的，查完会在这里提示。'
+      return { border: 'line', title: `正在深查 ${file}`, bar: p && p.done > 0 ? pct : 'busy',
+        lines: [p && p.done > 0 ? `已读约 ${pct}%，目前发现 ${p.findings} 条。${tail}` : `刚开始读。${tail}`],
+        buttons: [{ label: '停止深查', action: 'stopDeep' }] }
+    }
+    case 'noai':
+      return { border: 'warn', title: ui.detail ? '深查用不了' : '深查用不了：没有可用的 AI',
+        lines: [ui.detail ?? '深查要把代码交给一个 AI 来读。这台机器上没找到 Claude Code 和 Codex，也还没配置接口。体检不受影响，照常可用。'],
+        buttons: [{ label: '选择 AI', action: 'chooseAI', primary: true }, { label: '先不查', action: 'cancelDeep' }] }
+    case 'broken': {
+      const kept = countFor(file)
+      const why = (ui.detail ?? '深查没有跑完').replace(/[。.\s]+$/, '')
+      return { border: 'err', title: '深查中断了',
+        lines: [`${why}。${kept > 0 ? `已经查到的 ${kept} 条发现留着，` : ''}${file} 标成「没查完」。`],
+        buttons: [{ label: '接着查', action: 'confirmDeep', primary: true }, { label: '先这样', action: 'cancelDeep' }] }
+    }
+    default:
+      return undefined
+  }
+}
+
+function noteOf(ui: UiState, countFor: (file: string) => number): SidebarModel['note'] {
+  const file = ui.deepTarget ?? ''
+  const ok = { button: '知道了', action: 'clearNote' }
+  switch (ui.note) {
+    case 'done': return { text: `查完了：${file} 共查出 ${countFor(file)} 条发现。`, ...ok }
+    case 'clean': return { text: `查完了：${file} 里没发现清单上的问题。`, ...ok }
+    case 'stopped': return { text: `已停止。${file} 只查了一部分，标成「没查完」，已查到的发现留着。`, ...ok }
+    case 'ignored': return { text: '已忽略 1 条，不再显示，也不再扣分。记录存在项目里，同事拉代码后同样生效。', button: '撤销', action: 'undoIgnore' }
+    default: return undefined
+  }
+}
+
+export function sortFindings(findings: Finding[]): Finding[] {
+  return [...findings].sort((a, b) => SEV_ORDER[a.severity] - SEV_ORDER[b.severity] || a.file.localeCompare(b.file) || a.line - b.line)
+}
+
+export function buildSidebar(report: Report | null, ui: UiState): SidebarModel {
+  const hasResults = report !== null && RESULT_VIEWS.includes(ui.view)
+  const open = { first: !ui.collapsed.first, hot: !ui.collapsed.hot, find: !ui.collapsed.find, gap: !ui.collapsed.gap }
+  const countFor = (file: string) => (report ? report.findings.filter(f => f.file === file).length : 0)
+  const base: SidebarModel = {
+    view: ui.view, canScan: hasResults, hasResults, open,
+    screen: report === null && ui.view === 'result' ? screenOf({ ...ui, view: 'empty' }) : screenOf(ui),
+    panel: panelOf(ui, countFor),
+    total: null, cover: '0%', scores: [], first: [], hot: [], findings: [], findSummary: '', gaps: [],
+  }
+  if (!hasResults || report === null) return base
+
+  const s = report.scores
+  const layerRow = (layer: typeof LAYERS[number]): ScoreRow => {
+    const v = s[layer]
+    return v === null
+      ? { label: LAYER_CN[layer], value: '未查', tag: '', width: 0, tone: 'dim' }
+      : { label: LAYER_CN[layer], value: String(v), tag: s.capped.includes(layer) ? '有高危' : '', width: v, tone: tone(v) }
+  }
+  const scores: ScoreRow[] = [{ label: '健康', value: String(s.health), tag: s.health_grade, width: s.health, tone: tone(s.health) }, ...LAYERS.map(layerRow)]
+
+  const byPath = new Map(report.files.map(f => [f.path, f]))
+  const row = (f: Finding): FindingRow => ({
+    fp: f.fingerprint, sev: sevText(f.severity), tone: SEV_TONE[f.severity] ?? 'dim', title: f.title, where: `${f.file}:${f.line}`,
+    stale: f.status === 'stale' ? '已过期，代码改过了'
+      : f.status === 'recheck' ? '原来那行代码找不到了，重查后才准'
+      : byPath.get(f.file)?.deep?.status === 'partial' ? '这个文件没查完' : '',
+    on: ui.selected === f.fingerprint,
+  })
+  const sorted = sortFindings(report.findings)
+  const count = (sev: Severity) => sorted.filter(f => f.severity === sev).length
+
+  const hot: HotRow[] = report.hotspots.flatMap(path => {
+    const f = byPath.get(path)
+    if (!f) return []
+    const d = f.deep
+    const status = !d ? '' : d.status === 'partial' ? '没查完' : d.status === 'stale' ? '已过期' : '已查'
+    return [{ path, lines: fmt(f.lines), churn: f.churn === null ? null : String(f.churn), health: String(f.health), grade: f.grade, tone: tone(f.health),
+      status, by: d ? backendName(d.backend) : '', button: !d ? '深查' : d.status === 'partial' ? '接着查' : '重查' }]
+  })
+
+  const gaps: GapRow[] = LAYERS.map(layer => {
+    const items = report.gaps.filter(g => g.layer === layer && g.count > 0)
+    return { layer: LAYER_CN[layer], count: items.reduce((a, g) => a + g.count, 0), names: items.map(g => (g.count > 1 ? `${g.name} ×${g.count}` : g.name)).join('、') }
+  }).filter(g => g.count > 0)
+
+  return {
+    ...base,
+    note: noteOf(ui, countFor),
+    total: s.total === null ? null : String(s.total),
+    cover: `${Math.round(s.coverage * 100)}%`,
+    scores,
+    first: sorted.filter(f => f.first_seen_by === 'customer').map(row),
+    hot,
+    findings: sorted.map(row),
+    findSummary: sorted.length ? `高 ${count('high')}　中 ${count('medium')}　低 ${count('low')}` : '',
+    findEmpty: sorted.length ? undefined : report.files.some(f => f.deep) ? 'clean' : 'unchecked',
+    gaps,
+  }
+}
