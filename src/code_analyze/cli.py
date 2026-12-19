@@ -20,6 +20,7 @@ from code_analyze.ignore import add_ignore, load_ignores, remove_ignore
 from code_analyze.knowledge import checklist_version, load_checklist
 from code_analyze.metrics import measure_file, measure_repo
 from code_analyze.report import build_report, write_report
+from code_analyze.skillgen import install_skill
 
 OK, BAD_INPUT, NO_BACKEND, PARTIAL = 0, 2, 3, 4
 
@@ -167,6 +168,17 @@ def cmd_doctor(args, root: Path, state_dir: Path, cfg) -> int:
     return OK
 
 
+def cmd_install_skill(args, root: Path, state_dir: Path, cfg) -> int:
+    dest = (root if args.project else Path.home()) / ".claude" / "skills"
+    try:
+        target = install_skill(dest, load_checklist(), force=args.force)
+    except FileExistsError as e:
+        raise Fail(BAD_INPUT, str(e)) from None
+    _say(f"已生成设计阶段技能 design-gap-check：{target}")
+    _say("之后用 Claude Code 写新功能的方案时，它会按这份清单列出防护和告警。清单更新后重新运行这条命令即可。")
+    return OK
+
+
 def _parser() -> argparse.ArgumentParser:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--root", default=".", help="要检查的项目目录，缺省是当前目录")
@@ -190,6 +202,10 @@ def _parser() -> argparse.ArgumentParser:
     doc = sub.add_parser("doctor", parents=[common], help="自检：引擎、Python、git、可用的 AI")
     doc.add_argument("--json", action="store_true")
     doc.set_defaults(run=cmd_doctor)
+    skill = sub.add_parser("install-skill", parents=[common], help="把缺口清单生成一份 Claude Code 技能，写方案时用")
+    skill.add_argument("--project", action="store_true", help="装进这个项目（<root>/.claude/skills），缺省装给自己（~/.claude/skills）")
+    skill.add_argument("--force", action="store_true", help="目标文件不是本工具生成的也覆盖")
+    skill.set_defaults(run=cmd_install_skill)
     return ap
 
 
