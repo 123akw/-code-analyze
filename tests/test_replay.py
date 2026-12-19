@@ -127,3 +127,28 @@ def test_still_reported_means_the_same_finding_not_just_the_same_item():
     assert not still_reported([replace(old, fingerprint="bbb")], "G3", ["pkg/batch.py"], {"aaa"})
     assert not still_reported([old], "G3", ["pkg/batch.py"], set())
     assert not still_reported([replace(old, item="G2")], "G3", ["pkg/batch.py"], {"aaa"})
+
+
+def test_check_leak_short_words_must_stand_alone(tmp_path, capsys):
+    # 三个字母的词不该命中哈希值、别的单词中间的一段
+    (tmp_path / "lock.json").write_text('{"integrity": "sha512-Qxabc9ZzabcQ=="}\n')
+    (tmp_path / "a.py").write_text("import abc_tools\nname = 'abc'\nabcdef = 1\n")
+    terms = tmp_path / "terms.txt"
+    terms.write_text("abc\n")
+    assert check_leak.main(["--terms", str(terms), "--root", str(tmp_path)]) == 1
+    out = capsys.readouterr().out
+    assert "a.py:1" in out and "a.py:2" in out and "2 处" in out
+    assert "a.py:3" not in out and "lock.json" not in out
+
+
+def test_check_leak_only_looks_at_what_would_be_committed(tmp_path, capsys):
+    git(tmp_path, "init", "-q")
+    (tmp_path / ".gitignore").write_text("vendored/\n")
+    (tmp_path / "vendored").mkdir()
+    (tmp_path / "vendored" / "lib.py").write_text("# SecretCustomer\n")
+    (tmp_path / "new.py").write_text("# SecretCustomer，还没提交也要查\n")
+    terms = tmp_path / "terms.txt"
+    terms.write_text("secretcustomer\n")
+    assert check_leak.main(["--terms", str(terms), "--root", str(tmp_path)]) == 1
+    out = capsys.readouterr().out
+    assert "new.py:1" in out and "vendored" not in out and "1 处" in out
