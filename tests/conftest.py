@@ -31,3 +31,20 @@ def git_repo(tmp_path: Path) -> Path:
         git(tmp_path, "add", "-A")
         git(tmp_path, "commit", "-q", "-m", f"c{n}")
     return tmp_path
+
+
+def script(tmp_path: Path, body: str, name: str = "fake-cli") -> str:
+    """造一个可执行的假命令，返回它的路径。"""
+    p = tmp_path / "bin" / name
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text("#!/bin/sh\n" + body + "\n")
+    p.chmod(0o755)
+    return str(p)
+
+
+def kind_of(backend, timeout_s: int = 5, cwd: Path | None = None) -> str:
+    from code_analyze.backend import BackendError
+
+    with pytest.raises(BackendError) as e:
+        backend.analyze(prompt="x", schema={}, cwd=cwd or Path("."), timeout_s=timeout_s)
+    return e.value.kind
