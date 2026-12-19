@@ -28,6 +28,16 @@ def is_hit(findings: list[Finding], item: str, changed_files: list[str]) -> bool
     return any(f.item == item and f.file in changed_files for f in findings)
 
 
+def hit_fingerprints(findings: list[Finding], item: str, changed_files: list[str]) -> set[str]:
+    return {f.fingerprint for f in findings if f.item == item and f.file in changed_files}
+
+
+def still_reported(findings: list[Finding], item: str, changed_files: list[str], before: set[str]) -> bool:
+    """修复后「还在报同一条」：编号相同、在改过的文件里，而且就是修复前报过的那一条（指纹相同）。
+    同一个文件里另一处的同类问题不算。"""
+    return bool(hit_fingerprints(findings, item, changed_files) & before)
+
+
 def passes(results: list[bool]) -> bool:
     return sum(results) >= 2
 
@@ -100,7 +110,7 @@ def main(argv: list[str] | None = None) -> int:
         backend = make_backend()
         rows, partial_total = [], 0
         for inc in incidents:
-            verdict = {}
+            verdict, before, other = {}, set(), [False]
             for phase in ("pre", "post"):
                 tree = trees[inc["id"], phase]
 
@@ -109,16 +119,23 @@ def main(argv: list[str] | None = None) -> int:
                     fds = run_deep(tree, resolve_target(tree, inc["target"], cfg), backend=backend, items=items,
                                    cfg=cfg, store=store, force=True)
                     found = [f for fd in fds for f in fd.findings]
-                    return is_hit(found, inc["item"], inc["changed_files"]), int(any(fd.status != "checked" for fd in fds))
+                    incomplete = int(any(fd.status != "checked" for fd in fds))
+                    if phase == "pre":
+                        before.update(hit_fingerprints(found, inc["item"], inc["changed_files"]))
+                        return is_hit(found, inc["item"], inc["changed_files"]), incomplete
+                    same = still_reported(found, inc["item"], inc["changed_files"], before)
+                    other[0] = other[0] or (not same and is_hit(found, inc["item"], inc["changed_files"]))
+                    return same, incomplete
 
                 verdict[phase], partial = _decide(run_once, args.runs)
                 partial_total += partial
-            rows.append((inc["id"], verdict["pre"], verdict["post"]))
+            rows.append((inc["id"], verdict["pre"], verdict["post"], other[0] and not verdict["post"]))
 
         print("事故\t修复前\t修复后")
-        for ident, pre, post in rows:
-            print(f"{ident}\t{'点到' if pre else '没点到'}\t{'还在报' if post else '不再报'}")
-        print(f"修复前点到 {sum(r[1] for r in rows)}/{len(rows)}，修复后还在报 {sum(r[2] for r in rows)}/{len(rows)}。")
+        for ident, pre, post, elsewhere in rows:
+            after = "还在报同一条" if post else ("不再报这一条（同文件另一处还有同类问题）" if elsewhere else "不再报")
+            print(f"{ident}\t{'点到' if pre else '没点到'}\t{after}")
+        print(f"修复前点到 {sum(r[1] for r in rows)}/{len(rows)}，修复后还在报同一条 {sum(r[2] for r in rows)}/{len(rows)}。")
         if partial_total:
             print(f"注意：有 {partial_total} 次深查没查完，结论可能偏低。")
         return 0

@@ -114,3 +114,16 @@ def test_check_leak(tmp_path, capsys):
     assert "src/a.py:2" in out and "1 处" in out and "secretcustomer" not in out.lower()   # 只报位置，不把词本身打出来
     terms.write_text("NeverAppears\n")
     assert check_leak.main(["--terms", str(terms), "--root", str(tmp_path)]) == 0
+
+
+def test_still_reported_means_the_same_finding_not_just_the_same_item():
+    from dataclasses import replace
+
+    from replay import still_reported
+
+    old = replace(finding(item="G3", file="pkg/batch.py"), fingerprint="aaa")
+    assert still_reported([old], "G3", ["pkg/batch.py"], {"aaa"})
+    # 修复后同一个文件里另一处的同类问题（指纹不同）不算「还在报同一条」
+    assert not still_reported([replace(old, fingerprint="bbb")], "G3", ["pkg/batch.py"], {"aaa"})
+    assert not still_reported([old], "G3", ["pkg/batch.py"], set())
+    assert not still_reported([replace(old, item="G2")], "G3", ["pkg/batch.py"], {"aaa"})
