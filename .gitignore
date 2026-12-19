@@ -1,0 +1,12 @@
+.superpowers/
+.claude/worktrees/
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+node_modules/
+*.vsix
+extension/engine/
+extension/dist/
+.code-analyze/cache/
+.code-analyze/report.json

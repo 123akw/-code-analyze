@@ -1,0 +1,614 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>代码体检侧边栏小样</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+.cx{--side:#181818;--editor:#1f1f1f;--fg:#cccccc;--dim:#9d9d9d;--line:#2b2b2b;--hover:#2a2d2e;--sel:#04395e;--btn:#0078d4;--err:#f14c4c;--warn:#cca700;--ok:#89d185;--hl:rgba(241,76,76,.16);--link:#3794ff;--field:#313131;--track:#333333}
+.cx.light{--side:#f8f8f8;--editor:#ffffff;--fg:#3b3b3b;--dim:#616161;--line:#e5e5e5;--hover:#ececec;--sel:#dbeafe;--btn:#005fb8;--err:#c72e2e;--warn:#8a6100;--ok:#2e7d32;--hl:rgba(199,46,46,.12);--link:#005fb8;--field:#ffffff;--track:#dddddd}
+.cx button{font:inherit;color:inherit;cursor:pointer;border:0;background:none;padding:0;text-align:left}
+.cx button:focus-visible,.cx input:focus-visible{outline:1px solid var(--btn);outline-offset:1px}
+.cx .row:hover,.cx .sec:hover,.cx .sub:hover{background:var(--hover)}
+.cx .row.on{background:var(--sel)}
+.cx .pri{background:var(--btn);color:#fff;padding:5px 12px;border-radius:2px}
+.cx .sub{border:1px solid var(--line);padding:4px 11px;border-radius:2px}
+@media (max-width:760px){.cx .win{flex-direction:column}.cx .act{display:none}.cx .side{flex:none;max-height:55vh}}
+a{color:#3794ff}a:hover{color:#6cb6ff}
+</style>
+</helmet>
+<div class="cx {{themeClass}}" style="height: 100vh; min-height: 600px; overflow: hidden; display: flex; flex-direction: column; background: var(--editor); color: var(--fg); font: 13px/1.5 -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif">
+
+<div class="win" style="flex: 1; min-height: 0; display: flex">
+
+<div class="act" style="flex: none; width: 48px; background: var(--side); border-right: 1px solid var(--line); display: flex; flex-direction: column; align-items: center; padding-top: 12px">
+<div style="width: 48px; height: 44px; display: flex; align-items: center; justify-content: center; box-shadow: inset 2px 0 0 var(--btn)">
+<svg role="img" aria-label="代码体检" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2-6 4 12 2-6h6"></path></svg>
+</div>
+</div>
+
+<div class="side" style="flex: 0 0 352px; min-height: 0; overflow-y: auto; background: var(--side); border-right: 1px solid var(--line); display: flex; flex-direction: column">
+
+<div style="display: flex; align-items: center; justify-content: space-between; padding: 8px 12px 8px 16px">
+<h1 style="margin: 0; font-size: 13px; font-weight: 600">代码体检</h1>
+<sc-if value="{{canScan}}" hint-placeholder-val="{{true}}">
+<button class="sub" onClick="{{scan}}">{{scanLabel}}</button>
+</sc-if>
+</div>
+
+<sc-if value="{{isEmpty}}" hint-placeholder-val="{{false}}">
+<div style="padding: 8px 16px 16px; display: flex; flex-direction: column; gap: 12px; align-items: flex-start">
+<p style="margin: 0">这个项目还没体检过。</p>
+<p style="margin: 0; color: var(--dim)">体检只读代码和 git 记录，几秒出结果，不联网，也不用大模型。</p>
+<button class="pri" onClick="{{scan}}">开始体检</button>
+</div>
+</sc-if>
+
+<sc-if value="{{isScanning}}" hint-placeholder-val="{{false}}">
+<div style="padding: 8px 16px 16px; display: flex; flex-direction: column; gap: 8px">
+<p style="margin: 0">正在体检，已扫 212 / 640 个文件</p>
+<div style="height: 3px; background: var(--track)"><div style="height: 3px; width: 33%; background: var(--btn)"></div></div>
+<p style="margin: 0; color: var(--dim)">在算每个文件的大小、复杂度、重复代码和近 90 天的修改次数。</p>
+</div>
+</sc-if>
+
+<sc-if value="{{isNoEngine}}" hint-placeholder-val="{{false}}">
+<div style="padding: 8px 16px 16px; display: flex; flex-direction: column; gap: 12px; align-items: flex-start">
+<p style="margin: 0; color: var(--err); font-weight: 600">体检用不了：没找到 Python</p>
+<p style="margin: 0">分析引擎已经随扩展装好，不用另外安装。它要用 Python 3.9 或更新的版本来运行，这台机器上没找到。</p>
+<p style="margin: 0">装好 Python 后点「重新检测」。Python 装在别的位置的话，在设置里填上它的路径。</p>
+<div style="display: flex; gap: 8px; flex-wrap: wrap">
+<button class="pri" onClick="{{goScanned}}">重新检测</button>
+<button class="sub">打开设置</button>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{isConfirm}}" hint-placeholder-val="{{false}}">
+<div style="margin: 0 12px 12px; padding: 12px; border: 1px solid var(--btn); display: flex; flex-direction: column; gap: 8px">
+<p style="margin: 0; font-weight: 600">深查 {{deepFile}}？</p>
+<p style="margin: 0">要读约 {{deepLines}} 行，预计 {{deepEta}} 分钟（估计值）。</p>
+<p style="margin: 0">用 {{ai}} 来查。</p>
+<sc-if value="{{aiIsApi}}" hint-placeholder-val="{{false}}">
+<p style="margin: 0; color: var(--warn)">被查的代码会发到 api.example.com。</p>
+</sc-if>
+<p style="margin: 0; color: var(--dim)">会用掉这个 AI 的一部分额度。它只有读文件和搜索的权限，不改任何文件。</p>
+<div style="display: flex; gap: 8px; flex-wrap: wrap">
+<button class="pri" onClick="{{startDeep}}">开始深查</button>
+<button class="sub" onClick="{{openChoose}}">换一个 AI</button>
+<button class="sub" onClick="{{backToResult}}">先不查</button>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{isDeep}}" hint-placeholder-val="{{false}}">
+<div style="margin: 0 12px 12px; padding: 12px; border: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px">
+<p style="margin: 0; font-weight: 600">正在深查 {{deepFile}}</p>
+<div style="height: 3px; background: var(--track)"><div style="height: 3px; width: 40%; background: var(--btn)"></div></div>
+<p style="margin: 0; color: var(--dim)">已读四成左右，目前发现 1 条。可以接着干别的，查完会在这里提示。</p>
+<div><button class="sub" onClick="{{stopDeep}}">停止深查</button></div>
+</div>
+</sc-if>
+
+<sc-if value="{{isNoClaude}}" hint-placeholder-val="{{false}}">
+<div style="margin: 0 12px 12px; padding: 12px; border: 1px solid var(--warn); display: flex; flex-direction: column; gap: 8px">
+<p style="margin: 0; font-weight: 600">深查用不了：没有可用的 AI</p>
+<p style="margin: 0">深查要把代码交给一个 AI 来读。这台机器上没找到 Claude Code 和 Codex，也还没配置接口。体检不受影响，照常可用。</p>
+<div style="display: flex; gap: 8px; flex-wrap: wrap">
+<button class="pri" onClick="{{openChoose}}">选择 AI</button>
+<button class="sub" onClick="{{backToResult}}">先不查</button>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{isBroken}}" hint-placeholder-val="{{false}}">
+<div style="margin: 0 12px 12px; padding: 12px; border: 1px solid var(--err); display: flex; flex-direction: column; gap: 8px">
+<p style="margin: 0; font-weight: 600">深查中断了</p>
+<p style="margin: 0">{{ai}} 超过 10 分钟没有回应。已经查到的 1 条发现留着，{{deepFile}} 标成「没查完」。</p>
+<div style="display: flex; gap: 8px; flex-wrap: wrap">
+<button class="pri" onClick="{{startDeep}}">接着查</button>
+<button class="sub" onClick="{{stopDeep}}">先这样</button>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{noteDone}}" hint-placeholder-val="{{false}}">
+<div style="margin: 0 12px 12px; padding: 10px 12px; border: 1px solid var(--line); display: flex; gap: 8px; align-items: flex-start; justify-content: space-between">
+<p style="margin: 0">查完了：{{deepFile}} 共查出 {{doneCount}} 条发现。</p>
+<button class="sub" onClick="{{clearNote}}">知道了</button>
+</div>
+</sc-if>
+
+<sc-if value="{{noteClean}}" hint-placeholder-val="{{false}}">
+<div style="margin: 0 12px 12px; padding: 10px 12px; border: 1px solid var(--line); display: flex; gap: 8px; align-items: flex-start; justify-content: space-between">
+<p style="margin: 0">查完了：{{deepFile}} 里没发现清单上的问题。</p>
+<button class="sub" onClick="{{clearNote}}">知道了</button>
+</div>
+</sc-if>
+
+<sc-if value="{{noteStopped}}" hint-placeholder-val="{{false}}">
+<div style="margin: 0 12px 12px; padding: 10px 12px; border: 1px solid var(--line); display: flex; gap: 8px; align-items: flex-start; justify-content: space-between">
+<p style="margin: 0">已停止。{{deepFile}} 只查了一部分，标成「没查完」，已查到的发现留着。</p>
+<button class="sub" onClick="{{clearNote}}">知道了</button>
+</div>
+</sc-if>
+
+<sc-if value="{{noteIgnored}}" hint-placeholder-val="{{false}}">
+<div style="margin: 0 12px 12px; padding: 10px 12px; border: 1px solid var(--line); display: flex; gap: 8px; align-items: flex-start; justify-content: space-between">
+<p style="margin: 0">已忽略 1 条，不再显示，也不再扣分。记录存在项目里，同事拉代码后同样生效。</p>
+<button class="sub" onClick="{{undoIgnore}}">撤销</button>
+</div>
+</sc-if>
+
+<sc-if value="{{hasResults}}" hint-placeholder-val="{{true}}">
+<div style="display: flex; flex-direction: column">
+
+<div style="padding: 4px 16px 14px; display: flex; flex-direction: column; gap: 10px">
+<sc-if value="{{hasTotal}}" hint-placeholder-val="{{true}}">
+<div style="display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap">
+<span style="font-size: 34px; font-weight: 600; line-height: 1">{{total}}</span>
+<span>总分</span>
+<span style="color: var(--dim)">已深查 {{cover}} 的代码</span>
+</div>
+</sc-if>
+<sc-if value="{{noTotal}}" hint-placeholder-val="{{false}}">
+<p style="margin: 0">还没有总分。实现、防护、告警三项要深查过才有分数，从下面的热点里挑一个文件点「深查」。</p>
+</sc-if>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<sc-for list="{{scores}}" as="s" hint-placeholder-count="4">
+<div style="display: grid; grid-template-columns: 34px minmax(0, 1fr) 36px 46px; gap: 8px; align-items: center">
+<span>{{s.label}}</span>
+<div style="height: 6px; background: var(--track)"><div style="height: 6px; width: {{s.w}}; background: {{s.color}}"></div></div>
+<span style="text-align: right; font-variant-numeric: tabular-nums; color: {{s.textColor}}">{{s.value}}</span>
+<span style="color: {{s.color}}">{{s.tag}}</span>
+</div>
+</sc-for>
+</div>
+<p style="margin: 0; color: var(--dim)">健康分看代码有多乱，体检就有。另外三项只算深查过的文件；哪一项还有高危问题没处理，就不会高于 59 分。</p>
+</div>
+
+<sc-if value="{{hasFirst}}" hint-placeholder-val="{{true}}">
+<div style="border-top: 1px solid var(--line)">
+<button class="sec" onClick="{{toggleFirst}}" style="display: flex; width: 100%; gap: 6px; align-items: center; padding: 6px 12px; font-weight: 600">
+<svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" style="transform: rotate({{rotFirst}})"><path d="M4 2l4 4-4 4"></path></svg>
+<span style="color: var(--err)">客户会比你先发现的问题</span>
+<span style="color: var(--dim); font-weight: 400">{{firstCount}}</span>
+</button>
+<sc-if value="{{openFirst}}" hint-placeholder-val="{{true}}">
+<div>
+<sc-for list="{{firstList}}" as="f" hint-placeholder-count="3">
+<button class="row {{f.cls}}" onClick="{{f.pick}}" style="display: flex; width: 100%; gap: 8px; padding: 6px 12px 6px 30px; align-items: flex-start">
+<span style="flex: none; margin-top: 2px; width: 18px; text-align: center; font-size: 11px; line-height: 16px; border: 1px solid {{f.sevColor}}; color: {{f.sevColor}}">{{f.sev}}</span>
+<span style="min-width: 0; display: flex; flex-direction: column">
+<span>{{f.title}}</span>
+<span style="color: var(--dim); font: 12px/1.5 Menlo, Consolas, monospace; overflow-wrap: anywhere">{{f.where}}</span>
+</span>
+</button>
+</sc-for>
+</div>
+</sc-if>
+</div>
+</sc-if>
+
+<div style="border-top: 1px solid var(--line)">
+<button class="sec" onClick="{{toggleHot}}" style="display: flex; width: 100%; gap: 6px; align-items: center; padding: 6px 12px; font-weight: 600">
+<svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" style="transform: rotate({{rotHot}})"><path d="M4 2l4 4-4 4"></path></svg>
+<span>热点</span>
+<span style="color: var(--dim); font-weight: 400">又乱又常改的文件，最该先看</span>
+</button>
+<sc-if value="{{openHot}}" hint-placeholder-val="{{true}}">
+<div>
+<sc-for list="{{hot}}" as="h" hint-placeholder-count="5">
+<div style="display: flex; gap: 8px; padding: 6px 12px 6px 30px; align-items: center; justify-content: space-between">
+<div style="min-width: 0; display: flex; flex-direction: column">
+<span style="font: 12px/1.6 Menlo, Consolas, monospace; overflow-wrap: anywhere">{{h.path}}</span>
+<span style="color: var(--dim); display: flex; gap: 10px; flex-wrap: wrap">
+<span>{{h.lines}} 行</span>
+<span>近 90 天改 {{h.churn}} 次</span>
+<span style="color: {{h.gradeColor}}">健康 {{h.health}} {{h.grade}}</span>
+<span>{{h.status}}</span>
+<span>{{h.by}}</span>
+</span>
+</div>
+<button class="sub" onClick="{{h.deep}}" style="flex: none">{{h.btn}}</button>
+</div>
+</sc-for>
+</div>
+</sc-if>
+</div>
+
+<div style="border-top: 1px solid var(--line)">
+<button class="sec" onClick="{{toggleFind}}" style="display: flex; width: 100%; gap: 6px; align-items: center; padding: 6px 12px; font-weight: 600">
+<svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" style="transform: rotate({{rotFind}})"><path d="M4 2l4 4-4 4"></path></svg>
+<span>发现</span>
+<span style="color: var(--dim); font-weight: 400">{{findSummary}}</span>
+</button>
+<sc-if value="{{openFind}}" hint-placeholder-val="{{true}}">
+<div>
+<sc-if value="{{findEmptyUnchecked}}" hint-placeholder-val="{{false}}">
+<p style="margin: 0; padding: 4px 16px 10px 30px; color: var(--dim)">还没有发现。深查过的文件，查出的问题会列在这里。</p>
+</sc-if>
+<sc-if value="{{findEmptyClean}}" hint-placeholder-val="{{false}}">
+<p style="margin: 0; padding: 4px 16px 10px 30px; color: var(--dim)">深查过的文件里没发现清单上的问题。</p>
+</sc-if>
+<sc-for list="{{findList}}" as="f" hint-placeholder-count="8">
+<button class="row {{f.cls}}" onClick="{{f.pick}}" style="display: flex; width: 100%; gap: 8px; padding: 6px 12px 6px 30px; align-items: flex-start">
+<span style="flex: none; margin-top: 2px; width: 18px; text-align: center; font-size: 11px; line-height: 16px; border: 1px solid {{f.sevColor}}; color: {{f.sevColor}}">{{f.sev}}</span>
+<span style="min-width: 0; display: flex; flex-direction: column">
+<span>{{f.title}}</span>
+<span style="color: var(--dim); display: flex; gap: 10px; flex-wrap: wrap">
+<span style="font: 12px/1.5 Menlo, Consolas, monospace; overflow-wrap: anywhere">{{f.where}}</span>
+<span>{{f.stale}}</span>
+</span>
+</span>
+</button>
+</sc-for>
+</div>
+</sc-if>
+</div>
+
+<sc-if value="{{hasGaps}}" hint-placeholder-val="{{true}}">
+<div style="border-top: 1px solid var(--line); border-bottom: 1px solid var(--line)">
+<button class="sec" onClick="{{toggleGap}}" style="display: flex; width: 100%; gap: 6px; align-items: center; padding: 6px 12px; font-weight: 600">
+<svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" style="transform: rotate({{rotGap}})"><path d="M4 2l4 4-4 4"></path></svg>
+<span>缺的环节</span>
+</button>
+<sc-if value="{{openGap}}" hint-placeholder-val="{{true}}">
+<div style="padding: 0 16px 10px 30px; display: flex; flex-direction: column; gap: 4px">
+<sc-for list="{{gaps}}" as="g" hint-placeholder-count="3">
+<div style="display: grid; grid-template-columns: 34px 40px minmax(0, 1fr); gap: 8px">
+<span>{{g.layer}}</span>
+<span style="color: var(--dim)">{{g.count}} 处</span>
+<span>{{g.names}}</span>
+</div>
+</sc-for>
+</div>
+</sc-if>
+</div>
+</sc-if>
+
+</div>
+</sc-if>
+</div>
+
+<div style="flex: 1; min-width: 0; min-height: 0; overflow-y: auto; display: flex; flex-direction: column">
+
+<sc-if value="{{choosing}}" hint-placeholder-val="{{false}}">
+<div style="align-self: center; width: min(560px, 92%); margin-top: 8px; background: var(--side); border: 1px solid var(--line); box-shadow: 0 6px 18px rgba(0,0,0,.35); display: flex; flex-direction: column">
+<p style="margin: 0; padding: 8px 12px; border-bottom: 1px solid var(--line); color: var(--dim)">用哪个 AI 来深查？本机已经登录的可以直接用，不用填密钥。</p>
+<sc-for list="{{aiChoices}}" as="c" hint-placeholder-count="3">
+<button class="row {{c.cls}}" onClick="{{c.pick}}" style="display: flex; width: 100%; gap: 12px; padding: 7px 12px; align-items: baseline">
+<span style="flex: none; min-width: 96px">{{c.label}}</span>
+<span style="color: var(--dim)">{{c.desc}}</span>
+</button>
+</sc-for>
+<sc-if value="{{apiForm}}" hint-placeholder-val="{{false}}">
+<div style="padding: 10px 12px 12px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px">
+<label for="u" style="color: var(--dim)">接口地址</label>
+<input id="u" type="text" placeholder="https://api.example.com/v1" style="font: inherit; color: var(--fg); background: var(--field); border: 1px solid var(--line); padding: 6px 8px">
+<label for="mo" style="color: var(--dim)">模型名</label>
+<input id="mo" type="text" placeholder="接口提供方给的模型名" style="font: inherit; color: var(--fg); background: var(--field); border: 1px solid var(--line); padding: 6px 8px">
+<label for="k" style="color: var(--dim)">密钥</label>
+<input id="k" type="password" placeholder="只存进系统钥匙串" style="font: inherit; color: var(--fg); background: var(--field); border: 1px solid var(--line); padding: 6px 8px">
+<p style="margin: 0; color: var(--dim)">密钥存进系统钥匙串，不会写进项目文件。用这种方式时，被查的代码会发到你填的地址。</p>
+<div><button class="pri" onClick="{{saveApi}}">保存并使用这个接口</button></div>
+</div>
+</sc-if>
+</div>
+</sc-if>
+
+<sc-if value="{{noSel}}" hint-placeholder-val="{{false}}">
+<div style="flex: 1; display: flex; align-items: center; justify-content: center; padding: 48px 24px">
+<p style="margin: 0; color: var(--dim); max-width: 380px; text-align: center">在左边点一条发现，这里会打开对应的代码文件并定位到那一行，问题说明直接浮在代码上。</p>
+</div>
+</sc-if>
+
+<sc-if value="{{ignoring}}" hint-placeholder-val="{{false}}">
+<div style="align-self: center; width: min(560px, 92%); margin-top: 8px; background: var(--side); border: 1px solid var(--line); box-shadow: 0 6px 18px rgba(0,0,0,.35); padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 8px">
+<label for="why" style="color: var(--dim)">为什么不算问题？写一句，同事以后也看得到。</label>
+<input id="why" type="text" value="{{reason}}" onChange="{{setReason}}" placeholder="比如：这里的重试由上一层统一做了" style="font: inherit; color: var(--fg); background: var(--field); border: 1px solid var(--line); padding: 6px 8px">
+<div style="display: flex; gap: 8px; flex-wrap: wrap">
+<button class="pri" onClick="{{confirmIgnore}}">忽略这条发现</button>
+<button class="sub" onClick="{{cancelIgnore}}">留着它</button>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{hasSel}}" hint-placeholder-val="{{true}}">
+<div style="display: flex; flex-direction: column">
+<div style="display: flex; border-bottom: 1px solid var(--line); background: var(--side)">
+<span style="padding: 7px 14px; background: var(--editor); border-right: 1px solid var(--line); box-shadow: inset 0 1px 0 var(--btn); font: 12px/1.6 Menlo, Consolas, monospace">{{sel.tab}}</span>
+</div>
+<p style="margin: 0; padding: 4px 16px; color: var(--dim); font-size: 12px">{{sel.crumb}}</p>
+<div style="padding: 6px 0 24px; min-height: 600px; font: 12px/1.75 Menlo, Consolas, monospace">
+<sc-for list="{{sel.code}}" as="l" hint-placeholder-count="6">
+<div style="position: relative">
+<div style="display: grid; grid-template-columns: 60px minmax(0, 1fr); background: {{l.bg}}">
+<span style="text-align: right; padding-right: 16px; color: var(--dim)">{{l.no}}</span>
+<span style="white-space: pre; text-decoration: {{l.deco}}">{{l.text}}</span>
+</div>
+<sc-if value="{{l.hot}}" hint-placeholder-val="{{false}}">
+<div style="position: absolute; left: 76px; top: 24px; z-index: 2; width: min(580px, calc(100% - 96px)); box-sizing: border-box; background: var(--side); border: 1px solid var(--line); box-shadow: 0 6px 18px rgba(0,0,0,.35); font: 13px/1.5 -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px">
+<p style="margin: 0; color: var(--dim); display: flex; gap: 12px; flex-wrap: wrap">
+<span>代码体检</span>
+<span style="color: {{l.card.sevColor}}">严重程度：{{l.card.sev}}</span>
+<span>{{l.card.layer}}层</span>
+<span>清单 {{l.card.code_id}}：{{l.card.pattern}}</span>
+</p>
+<p style="margin: 0; font-weight: 600">{{l.card.title}}</p>
+<div style="display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 6px 12px">
+<span style="color: var(--dim)">会怎么出事</span><span>{{l.card.how}}</span>
+<span style="color: var(--dim)">谁会先发现</span><span style="color: {{l.card.whoColor}}">{{l.card.who}}</span>
+<span style="color: var(--dim)">建议怎么改</span><span>{{l.card.fix}}</span>
+<span style="color: var(--dim)">真实病例</span><span>{{l.card.case}}</span>
+</div>
+<sc-if value="{{l.card.isStale}}" hint-placeholder-val="{{false}}">
+<p style="margin: 0; color: var(--warn)">已过期：查完以后这个文件改过，重查后才准。</p>
+</sc-if>
+<div style="border-top: 1px solid var(--line); padding-top: 6px">
+<button onClick="{{askIgnore}}" style="color: var(--link)">这条不算问题，忽略它</button>
+</div>
+</div>
+</sc-if>
+</div>
+</sc-for>
+</div>
+</div>
+</sc-if>
+
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"demo":{"editor":"enum","options":["有深查结果","刚体检完","还没体检","体检中","深查前确认","选择 AI","深查中","没查完","深查中断","没有可用的 AI","没找到 Python"],"default":"有深查结果"},"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":1320,"height":940}}'>
+class Component extends DCLogic {
+  state = {
+    view: 'result', mock: 'result', deepFile: 'web/server.py', note: null,
+    checked: { 'billing/batch.py': true, 'orders/sync.py': true, 'notify/alerts.ts': true },
+    partial: { }, stale: { 'notify/alerts.ts': true }, ignored: { }, lastIgnored: null,
+    sel: 'f1', ignoring: false, reason: '', ai: 'Claude Code', choosing: false, apiForm: false, found: true,
+    open: { first: true, hot: true, find: true, gap: true }
+  };
+
+  componentWillUnmount() { clearTimeout(this.timer); }
+
+  demoId(label) {
+    const map = { '有深查结果': 'result', '刚体检完': 'scanned', '还没体检': 'empty', '体检中': 'scanning', '深查前确认': 'confirm', '选择 AI': 'choose',
+      '深查中': 'deep', '没查完': 'partial', '深查中断': 'broken', '没有可用的 AI': 'noclaude', '没找到 Python': 'noengine' };
+    return map[label] || 'result';
+  }
+  componentDidMount() { if (this.props.demo && this.props.demo !== '有深查结果') this.go(this.demoId(this.props.demo)); }
+  componentDidUpdate(prevProps) { if (prevProps.demo !== this.props.demo) this.go(this.demoId(this.props.demo)); }
+
+  files() {
+    return [
+      { path: 'web/server.py', lines: 4820, churn: 47, health: 22 },
+      { path: 'billing/batch.py', lines: 1310, churn: 21, health: 38 },
+      { path: 'orders/sync.py', lines: 960, churn: 18, health: 47 },
+      { path: 'jobs/worker.py', lines: 740, churn: 9, health: 55 },
+      { path: 'notify/alerts.ts', lines: 410, churn: 15, health: 61 }
+    ];
+  }
+
+  findings() {
+    return [
+      { id: 'f1', code_id: 'G3', layer: '防护', sev: '高', first: true, file: 'billing/batch.py', line: 212, short: '批量没有熔断',
+        pattern: '批量处理没有熔断', title: '批量扣款没有熔断，同一个错连着出现也继续往下跑',
+        how: '配置错了或对方接口挂了的时候，每一单都会报同一个错。循环不会停，整批几百单全部被标成失败。',
+        fix: '同一个错连续出现 3 次就停下这一批，剩下的单留着不动，并发一条告警，写明错误和已经处理的数量。',
+        case: '一个批量功能 112 单连着报同一个错，程序一直跑到底。',
+        src: [[208, 'for order in orders:'], [209, '    try:'], [210, '        charge(order)'], [211, '    except ChargeError as e:'], [212, '        order.mark_failed(str(e))'], [213, '        continue']] },
+      { id: 'f2', code_id: 'G2', layer: '防护', sev: '高', first: true, file: 'orders/sync.py', line: 88, short: '写外部不防重复',
+        pattern: '写外部系统不防重复', title: '同步订单超时后直接重试，会重复建单',
+        how: '对方其实已经建好了单，只是回话慢。重试会再建一张，同一个订单在对方系统里出现两次。',
+        fix: '重试前先按订单号查一次对方有没有这张单；或者带上不变的请求编号，让对方自己去重。',
+        case: '网络超时被当成失败，重试后在外部系统里又建了一张单。',
+        src: [[84, 'def push_order(order):'], [85, '    try:'], [86, '        resp = erp.create(order.payload(), timeout=10)'], [87, '    except Timeout:'], [88, '        return retry(push_order, order)'], [89, '    order.remote_id = resp["id"]']] },
+      { id: 'f4', code_id: 'A2', layer: '告警', sev: '高', first: true, file: 'notify/alerts.ts', line: 57, short: '静音范围过宽',
+        pattern: '系统故障和业务异常归成一档，被一起静音', title: '「支付失败」整档不推送，接口超时也在这一档里',
+        how: '接口超时、登录过期也被归进「支付失败」。系统出故障、一下失败上百单的时候，同样不会有人收到消息。',
+        fix: '把「单笔业务失败」和「接口连不上、登录失效」分成两档，只静音前一档。',
+        case: '为了不吵关掉「单票没出价」的告警时，把「接口整段连不上」一起关了，143 票失败没人知道。',
+        src: [[55, 'const MUTED = new Set(["PAY_FAILED"]);'], [56, 'export function shouldPush(kind: string) {'], [57, '  return !MUTED.has(kind);'], [58, '}']] },
+      { id: 'f3', code_id: 'A1', layer: '告警', sev: '中', file: 'billing/batch.py', line: 240, short: '失败不主动通知',
+        pattern: '失败只显示在页面或日志里，没有主动通知', title: '整批失败只显示在页面上，不通知任何人',
+        how: '失败数只出现在操作页面。发起的人关了页面，或者没回来看，就没人知道这一批失败了。',
+        fix: '失败数大于 0 时往告警通道发一条，写明是哪一批、失败几单、原因和该怎么办。',
+        case: '一个手动发起的批量功能整批失败，一条消息都没推。',
+        src: [[238, 'failed = [o for o in orders if o.failed]'], [239, 'if failed:'], [240, '    page.show_summary(failed=len(failed))'], [241, 'return len(orders) - len(failed)']] },
+      { id: 'f5', code_id: 'G1', layer: '防护', sev: '中', file: 'orders/sync.py', line: 41, short: '外部调用没超时',
+        pattern: '调外部系统或等待外部响应没有上限', title: '调运价接口没有设超时',
+        how: '对方不回话时这里会一直等，后面排队的订单全部卡住，不报错，也不重试。',
+        fix: '加上超时，比如 10 秒；超时按失败处理并进入重试。',
+        case: '一个后台程序等外部页面回话没有上限，卡了近 7 小时。',
+        src: [[39, 'def fetch_rate(order):'], [40, '    url = f"{RATE_API}/rates/{order.route}"'], [41, '    return requests.get(url).json()']] },
+      { id: 'f6', code_id: 'I1', layer: '实现', sev: '中', file: 'billing/batch.py', line: 131, short: '两处口径不一致',
+        pattern: '同一个业务判断散在多处，口径不一致', title: '「要不要人处理」在两处的判断不一样',
+        how: '这里只把「失败」算作要处理，报表那边把「待人工」也算进去。两边数字对不上，针对「失败」加的处理也漏掉了「待人工」的单。',
+        fix: '把「哪些状态算要人处理」写成一个函数，两处都调用它。',
+        case: '同一类问题在一处记成「失败」、另一处记成「待人工」，后来的改动只拦住了其中一种。',
+        src: [[129, 'def needs_attention(order):'], [130, '    # report.py 里把 "manual" 也算进去了'], [131, '    return order.status == "failed"']] },
+      { id: 'f7', code_id: 'A5', layer: '告警', sev: '低', file: 'notify/alerts.ts', line: 102, short: '文案和原因对不上',
+        pattern: '告警文案和真实原因对不上', title: '告警写「对方还没出账单」，实际是登录过期或接口超时',
+        how: '收到告警的人会去等对方出账单，不会去处理真正的问题。',
+        fix: '按错误码分开写：401 写「登录失效，要重新登录」，504 写「接口连不上，稍后会自动重试」。',
+        case: '告警写的是「还没出价」，实际是接口连不上。',
+        src: [[100, 'if (err.code === 401 || err.code === 504) {'], [101, '  push({'], [102, '    text: "对方还没出账单，稍后重试",'], [103, '  });'], [104, '}']] },
+      { id: 'f8', code_id: 'G7', layer: '防护', sev: '低', file: 'orders/sync.py', line: 156, short: '异常被吞',
+        pattern: '异常被吞掉，程序假装成功', title: '锁定订单失败时异常被吞，订单照样标成已完成',
+        how: '锁定失败时什么都不做，订单状态仍然写成「已完成」，界面上看不出没锁住。',
+        fix: '锁定失败时不要标完成，把状态写成「没锁住」，并发一条告警。',
+        case: '没锁回去，界面却显示「已锁回」。',
+        src: [[153, 'try:'], [154, '    lock_order(order)'], [155, 'except Exception:'], [156, '    pass'], [157, 'order.status = "done"']] },
+      { id: 'f9', code_id: 'G4', layer: '防护', sev: '高', first: true, file: 'web/server.py', line: 1904, short: '状态进得去出不来',
+        pattern: '状态进得去出不来', title: '重启期间挂起的任务，重启后没人再排它',
+        how: '重启期间进来的任务被挂起。重启完成后没有任何地方再去排它们，页面上会一直显示「排队中」。',
+        fix: '启动时扫一遍挂起的任务并重新排上；任务停在「排队中」超过 10 分钟就告警。',
+        case: '部署重启时有 2 单永远停在「排队中」，客户说没做完才发现。',
+        src: [[1901, 'if draining():'], [1902, '    task.status = "queued"'], [1903, '    deferred.append(task)'], [1904, '    return']] },
+      { id: 'f10', code_id: 'A4', layer: '告警', sev: '中', late: true, file: 'web/server.py', line: 2210, short: '卡住没有看门狗',
+        pattern: '卡住或长时间没进展，没有看门狗', title: '取账单的线程卡住时没有任何东西会发现',
+        how: '页面不回话时线程一直等。程序看起来还活着，实际一张都没处理。',
+        fix: '加一个看门狗：超过 30 分钟没有成功处理任何一张，就告警并重启这个线程。',
+        case: '后台程序冻住近 7 小时，靠另一条告警才间接发现。',
+        src: [[2208, 'def invoice_loop():'], [2209, '    while True:'], [2210, '        page.wait_for_response(INVOICE_URL)'], [2211, '        handle(page)']] }
+    ];
+  }
+
+  go(id) {
+    clearTimeout(this.timer);
+    const base = { 'billing/batch.py': true, 'orders/sync.py': true, 'notify/alerts.ts': true };
+    const s = { mock: id, note: null, ignoring: false, reason: '', choosing: id === 'choose', apiForm: false, found: id !== 'noclaude', ai: this.state.ai, deepFile: 'web/server.py', checked: base, partial: { }, stale: { 'notify/alerts.ts': true }, ignored: { }, sel: null, view: 'result' };
+    if (id === 'result') s.sel = 'f1';
+    if (id === 'scanned') { s.checked = { }; s.stale = { }; }
+    if (id === 'empty' || id === 'scanning' || id === 'noengine') { s.view = id; s.checked = { }; s.stale = { }; }
+    if (id === 'confirm' || id === 'deep' || id === 'noclaude' || id === 'broken') s.view = id;
+    if (id === 'choose') s.view = 'confirm';
+    if (id === 'broken') { s.checked = Object.assign({ 'web/server.py': true }, base); s.partial = { 'web/server.py': true }; }
+    if (id === 'partial') { s.checked = Object.assign({ 'web/server.py': true }, base); s.partial = { 'web/server.py': true }; s.sel = 'f9'; }
+    this.setState(s);
+  }
+
+  renderVals() {
+    const st = this.state;
+    const sevColor = { '高': 'var(--err)', '中': 'var(--warn)', '低': 'var(--dim)' };
+    const ded = { '高': 30, '中': 12, '低': 4 };
+    const grade = (v) => v >= 80 ? '清爽' : v >= 60 ? '还行' : v >= 40 ? '发臭' : '屎山';
+    const tone = (v) => v >= 80 ? 'var(--ok)' : v >= 60 ? 'var(--fg)' : v >= 40 ? 'var(--warn)' : 'var(--err)';
+    const fmt = (n) => n.toLocaleString('en-US');
+    const files = this.files();
+    const hasResults = ['result', 'confirm', 'deep', 'noclaude', 'broken'].includes(st.view);
+
+    const visible = this.findings().filter((f) => st.checked[f.file] && !st.ignored[f.id] && !(f.late && st.partial[f.file]));
+    const decorate = (f) => ({
+      id: f.id, title: f.title, sev: f.sev, sevColor: sevColor[f.sev], where: f.file + ':' + f.line,
+      stale: st.stale[f.file] ? '已过期，代码改过了' : (st.partial[f.file] ? '这个文件没查完' : ''),
+      cls: st.sel === f.id ? 'on' : '',
+      pick: () => this.setState({ sel: f.id, ignoring: false, reason: '' })
+    });
+    const order = { '高': 0, '中': 1, '低': 2 };
+    const findList = visible.slice().sort((a, b) => order[a.sev] - order[b.sev]).map(decorate);
+    const firstList = visible.filter((f) => f.first).map(decorate);
+    const count = (s) => visible.filter((f) => f.sev === s).length;
+
+    const checkedFiles = files.filter((f) => st.checked[f.path]);
+    const checkedLines = checkedFiles.reduce((a, f) => a + f.lines, 0);
+    const layerScore = (layer) => {
+      if (!checkedLines) return null;
+      let sum = 0;
+      checkedFiles.forEach((file) => {
+        const d = visible.filter((f) => f.file === file.path && f.layer === layer).reduce((a, f) => a + ded[f.sev], 0);
+        sum += Math.max(0, 100 - d) * file.lines;
+      });
+      const v = Math.round(sum / checkedLines);
+      const high = visible.some((f) => f.layer === layer && f.sev === '高');
+      return { v: high ? Math.min(v, 59) : v, high };
+    };
+    const health = 41;
+    const impl = layerScore('实现'), guard = layerScore('防护'), alert = layerScore('告警');
+    const hasTotal = hasResults && checkedLines > 0;
+    const total = hasTotal ? Math.round(health * 0.4 + impl.v * 0.2 + guard.v * 0.2 + alert.v * 0.2) : 0;
+    const scoreRow = (label, v, tag) => v === null
+      ? { label, w: '0%', color: 'var(--dim)', textColor: 'var(--dim)', value: '未查', tag: '' }
+      : { label, w: v + '%', color: tone(v), textColor: 'var(--fg)', value: String(v), tag: tag || '' };
+    const layerRow = (label, r) => r === null ? scoreRow(label, null) : scoreRow(label, r.v, r.high ? '有高危' : '');
+    const scores = [scoreRow('健康', health, grade(health)), layerRow('实现', impl), layerRow('防护', guard), layerRow('告警', alert)];
+
+    const hot = files.map((f) => {
+      const done = st.checked[f.path];
+      const status = !done ? '' : st.partial[f.path] ? '没查完' : st.stale[f.path] ? '已过期' : '已查';
+      const btn = !done ? '深查' : st.partial[f.path] ? '接着查' : '重查';
+      return { path: f.path, lines: fmt(f.lines), churn: f.churn, health: f.health, grade: grade(f.health), gradeColor: tone(f.health), status, btn, by: done ? '由 ' + st.ai + ' 查' : '',
+        deep: () => { clearTimeout(this.timer); this.setState({ view: 'confirm', deepFile: f.path, note: null }); } };
+    });
+
+    const gaps = ['实现', '防护', '告警'].map((layer) => {
+      const xs = visible.filter((f) => f.layer === layer);
+      return { layer, count: xs.length, names: xs.map((f) => f.short).join('、') };
+    }).filter((g) => g.count > 0);
+
+    const deepMeta = files.find((f) => f.path === st.deepFile) || files[0];
+    const raw = visible.find((f) => f.id === st.sel);
+    const card = raw ? {
+      title: raw.title, sev: raw.sev, sevColor: sevColor[raw.sev], layer: raw.layer, code_id: raw.code_id, pattern: raw.pattern,
+      how: raw.how, fix: raw.fix, case: raw.case, isStale: !!st.stale[raw.file],
+      who: raw.first ? '客户或下游' : '内部人员碰巧看到', whoColor: raw.first ? 'var(--err)' : 'var(--fg)'
+    } : null;
+    const sel = raw ? {
+      tab: raw.file.split('/').pop(), crumb: raw.file.split('/').join(' › '),
+      code: raw.src.map((l) => {
+        const hot = l[0] === raw.line;
+        return { no: l[0], text: l[1], hot, bg: hot ? 'var(--hl)' : 'transparent', deco: hot ? 'underline wavy var(--err)' : 'none', card: hot ? card : { } };
+      })
+    } : null;
+    const hasSel = hasResults && !!sel;
+    const rot = (o) => o ? '90deg' : '0deg';
+    const toggle = (k) => () => this.setState({ open: Object.assign({ }, st.open, { [k]: !st.open[k] }) });
+    const doneCount = visible.filter((f) => f.file === st.deepFile).length;
+
+    return {
+      themeClass: (this.props.theme ?? 'dark') === 'light' ? 'light' : '',
+      ai: st.ai, aiIsApi: st.ai === '自配接口', choosing: st.choosing, apiForm: st.apiForm,
+      openChoose: () => this.setState({ choosing: true, apiForm: false }),
+      aiChoices: [['Claude Code', st.found ? '本机已安装，直接可用' : '本机没找到'], ['Codex', st.found ? '本机已安装，直接可用' : '本机没找到'], ['自己配置接口…', '填接口地址、模型名和密钥，兼容 OpenAI 格式的都行']]
+        .map((c, i) => ({ label: c[0], desc: c[1], cls: (i < 2 && st.ai === c[0]) || (i === 2 && st.ai === '自配接口') ? 'on' : '',
+          pick: () => i === 2 ? this.setState({ apiForm: true }) : this.setState({ ai: c[0], choosing: false, apiForm: false, view: 'confirm', mock: 'confirm' }) })),
+      saveApi: () => this.setState({ ai: '自配接口', choosing: false, apiForm: false, view: 'confirm', mock: 'confirm' }),
+      isEmpty: st.view === 'empty', isScanning: st.view === 'scanning', isNoEngine: st.view === 'noengine',
+      isConfirm: st.view === 'confirm', isDeep: st.view === 'deep', isNoClaude: st.view === 'noclaude', isBroken: st.view === 'broken',
+      canScan: hasResults, scanLabel: '重新体检', hasResults,
+      scan: () => {
+        clearTimeout(this.timer);
+        const keep = hasResults;
+        this.setState({ view: 'scanning', mock: 'scanning', note: null });
+        this.timer = setTimeout(() => this.setState(keep ? { view: 'result', mock: '' } : { view: 'result', mock: 'scanned', checked: { }, stale: { }, sel: null }), 1400);
+      },
+      goScanned: () => this.go('scanned'),
+      deepFile: st.deepFile, deepLines: fmt(deepMeta.lines), deepEta: Math.max(1, Math.round(deepMeta.lines / 600)),
+      startDeep: () => {
+        clearTimeout(this.timer);
+        this.setState({ view: 'deep', mock: 'deep', note: null });
+        this.timer = setTimeout(() => {
+          const s = this.state;
+          const partial = Object.assign({ }, s.partial); delete partial[s.deepFile];
+          const stale = Object.assign({ }, s.stale); delete stale[s.deepFile];
+          const checked = Object.assign({ }, s.checked, { [s.deepFile]: true });
+          const n = this.findings().filter((f) => f.file === s.deepFile && !s.ignored[f.id]).length;
+          this.setState({ view: 'result', mock: '', checked, partial, stale, note: n ? 'done' : 'clean' });
+        }, 2400);
+      },
+      stopDeep: () => {
+        clearTimeout(this.timer);
+        const s = this.state;
+        this.setState({ view: 'result', mock: '', note: 'stopped', checked: Object.assign({ }, s.checked, { [s.deepFile]: true }), partial: Object.assign({ }, s.partial, { [s.deepFile]: true }) });
+      },
+      backToResult: () => { clearTimeout(this.timer); this.setState({ view: 'result', mock: '', note: null }); },
+      noteDone: hasResults && st.note === 'done', noteClean: hasResults && st.note === 'clean', noteStopped: hasResults && st.note === 'stopped', noteIgnored: hasResults && st.note === 'ignored',
+      doneCount, clearNote: () => this.setState({ note: null }),
+      undoIgnore: () => { const ig = Object.assign({ }, st.ignored); delete ig[st.lastIgnored]; this.setState({ ignored: ig, note: null, sel: st.lastIgnored }); },
+      hasTotal, noTotal: hasResults && !hasTotal, total, cover: Math.round(checkedLines / 14900 * 100) + '%', scores,
+      hasFirst: firstList.length > 0, firstCount: firstList.length, firstList,
+      hot, findList,
+      findSummary: findList.length ? '高 ' + count('高') + '　中 ' + count('中') + '　低 ' + count('低') : '',
+      findEmptyUnchecked: findList.length === 0 && checkedLines === 0, findEmptyClean: findList.length === 0 && checkedLines > 0,
+      hasGaps: gaps.length > 0, gaps,
+      openFirst: st.open.first, openHot: st.open.hot, openFind: st.open.find, openGap: st.open.gap,
+      rotFirst: rot(st.open.first), rotHot: rot(st.open.hot), rotFind: rot(st.open.find), rotGap: rot(st.open.gap),
+      toggleFirst: toggle('first'), toggleHot: toggle('hot'), toggleFind: toggle('find'), toggleGap: toggle('gap'),
+      hasSel: hasSel && !st.choosing, noSel: !hasSel && !st.choosing, sel: sel || { code: [] },
+      ignoring: st.ignoring, reason: st.reason,
+      askIgnore: () => this.setState({ ignoring: true }),
+      cancelIgnore: () => this.setState({ ignoring: false, reason: '' }),
+      setReason: (e) => this.setState({ reason: e.target.value }),
+      confirmIgnore: () => this.setState({ ignored: Object.assign({ }, st.ignored, { [st.sel]: true }), lastIgnored: st.sel, sel: null, ignoring: false, reason: '', note: 'ignored' })
+    };
+  }
+}
+</script>
+</body>
+</html>
