@@ -1,0 +1,129 @@
+# 代码体检
+
+查两件事：
+
+- **代码是不是屎山**：文件多大、多复杂、重复多少、改得多频繁，算出健康分，列出最该先看的文件。
+- **设计上缺了哪些环节**：按「业务实现、业务防护、业务告警」三层，对照一份 19 条的缺口清单，找出「出错的时候没人拦、也没人知道」的地方。
+
+清单里的每一条都来自真实踩过的事故。它不认具体的项目，Python 和 TypeScript / JavaScript 项目都能查。
+
+## 安装
+
+只有一步：在 VS Code 或 Cursor 里打开扩展面板，点右上角「…」→「从 VSIX 安装」，选 `code-analyze-0.1.0.vsix`。
+
+分析引擎已经在安装包里，不用另外装。机器上要有 Python 3.9 或更新的版本（macOS 自带的就行）。Python 装在不常见的位置时，在设置里填 `codeAnalyze.pythonPath`。
+
+安装包自己打：
+
+```bash
+cd extension
+npm install
+npm run package        # 产出 extension/code-analyze-0.1.0.vsix
+```
+
+## 第一次用
+
+1. 点左边活动栏的「代码体检」图标，点「开始体检」。几秒出健康分和热点。这一步不联网，也不用大模型。
+2. 在「热点」里挑一个文件点「深查」，或者在资源管理器里右键文件，选「代码体检：深查这个文件」。
+3. 确认框会写明要读多少行、大概几分钟、用哪个 AI。点「开始深查」。
+4. 查完后在「发现」里点一条：编辑器打开对应的代码文件，定位到那一行。鼠标停在波浪线上看说明——会怎么出事、谁会先发现、建议怎么改。
+5. 觉得某条不算问题：在说明里点「这条不算问题，忽略它」，写一句原因。它不再显示，也不再扣分。
+
+## 分数怎么算
+
+- **健康分**：只看代码有多乱，体检就有。80 以上「清爽」，60 以上「还行」，40 以上「发臭」，40 以下「屎山」。
+- **实现、防护、告警**：只算深查过的文件。每条发现按严重程度扣分（高 30、中 12、低 4）；哪一项还有高危问题没处理，就不会高于 59 分。
+- **总分**：健康 40%，另外三项各 20%。没深查过就没有总分，显示「未查」。
+- 分数由固定规则算，AI 只负责找问题和解释，不打分。
+
+## 用哪个 AI 深查
+
+命令「代码体检：选择用哪个 AI」，或者确认框里的「换一个 AI」。
+
+| | 要什么 | 被查的代码会去哪 | 能选模型吗 |
+|---|---|---|---|
+| Claude Code | 本机装了并且登录过 | 交给本机的 Claude Code，用你自己的订阅 | 能：缺省、fable / opus / sonnet，或自己填模型名 |
+| Codex | 本机装了并且登录过，版本要新 | 交给本机的 Codex，用你自己的订阅 | 能：缺省、它本机清单里的模型，或自己填 |
+| 自己配置接口 | 接口地址、模型名、密钥（兼容 OpenAI 格式） | **发到你填的那个地址** | 就是你填的模型名 |
+
+- 设置是「自动」时，先用 Claude Code，没有再用 Codex。自配接口要明确选它才会用。
+- 三种方式都只给 AI 读文件和搜索的权限，不改任何文件。
+- 调 Claude Code、Codex 时不读你自己给它们配的设置、插件和规则，所以模型只认在这里选的。
+- 密钥只存进系统钥匙串，不写进项目文件和设置文件。
+- 自配接口不会把以点开头的文件（`.env`、`.git` 等）发出去。
+
+## 在终端里用
+
+```bash
+uv tool install git+https://github.com/123akw/-code-analyze.git
+
+code-analyze scan                      # 整仓体检
+code-analyze deep src/billing/batch.py # 深查一个文件或目录
+code-analyze deep src/ --estimate      # 只估算要读多少、多久，不调 AI
+code-analyze doctor                    # 自检：引擎、Python、git、能用的 AI
+code-analyze ignore <指纹> --reason "为什么不算问题"
+code-analyze unignore <指纹>
+```
+
+每个命令都可以加 `--root <项目目录>` 和 `--state-dir <结果放哪>`。
+
+选 AI 用环境变量：`CODE_ANALYZE_BACKEND`（`auto`、`claude-code`、`codex`、`api`）、`CODE_ANALYZE_CLAUDE_MODEL`、`CODE_ANALYZE_CODEX_MODEL`；自配接口另外要 `CODE_ANALYZE_API_BASE_URL`、`CODE_ANALYZE_MODEL`、`CODE_ANALYZE_API_KEY`。
+
+## 写方案时就提醒
+
+```bash
+code-analyze install-skill             # 装给自己（~/.claude/skills）
+code-analyze install-skill --project   # 装进这个项目，同事拉代码后也有
+```
+
+装好后，用 Claude Code 写新功能的方案时，它会按同一份清单列一张表：这个功能每个会出错的环节，谁来拦、谁会知道。
+
+## `.code-analyze/` 里有什么
+
+| 文件 | 是什么 | 提交吗 |
+|---|---|---|
+| `state.json` | 深查的结果 | 提交。同事拉代码后不用自己深查也能看到 |
+| `ignore.json` | 忽略了哪些发现、为什么 | 提交 |
+| `config.json` | 这个项目的配置（可以没有） | 提交 |
+| `report.json` | 最近一次算出来的分数和列表 | 不提交，随时能重新算 |
+| `cache/` | 深查的缓存，代码没变时不重复花额度 | 不提交 |
+
+第一次运行时会在这个目录里放一个 `.gitignore`，上面两项已经排除好了。
+
+## 配置
+
+`.code-analyze/config.json`，都可以不写：
+
+| 项 | 缺省 | 意思 |
+|---|---|---|
+| `exclude` | 常见的依赖和产物目录 | 不查的路径 |
+| `max_file_bytes` | 1000000 | 比这大的文件不查 |
+| `churn_days` | 90 | 「常改」看最近多少天 |
+| `chunk_max_lines` | 1200 | 深查时一次最多读多少行 |
+| `deep_timeout_s` | 600 | 深查一块最多等多少秒 |
+| `alert_entrypoints` | 空 | 这个项目里发告警的函数名，告诉 AI「调了它就算通知到人」 |
+| `guard_helpers` | 空 | 这个项目里做防护的函数名（重试、熔断、防重复） |
+| `health` | 内置阈值 | 健康分各项的阈值和扣分 |
+
+VS Code 设置：`codeAnalyze.pythonPath`、`codeAnalyze.enginePath`、`codeAnalyze.ai`、`codeAnalyze.claudeCode.model`、`codeAnalyze.codex.model`、`codeAnalyze.api.baseUrl`、`codeAnalyze.api.model`。
+
+## 已知局限
+
+- 深查的准确度只对 Claude Code 验证过。Codex 和自配接口只保证能跑通、只读限制有效。
+- 一条发现依赖别的文件时，别的文件改了，这条不会自动标成过期。只有被查的文件自己改了才会。
+- 模型列表里的模型不保证你的账号能用。用不了时深查会报「模型用不了，请换一个」。
+- 一次只能深查一个文件或目录，查的时候不能同时再开一个。
+- 多文件夹的工作区只认第一个文件夹。
+- 界面上只能撤销最近一次忽略，更早的用 `code-analyze unignore`。
+- 「近 90 天改 N 次」里的 90 是写死的文字；改了 `churn_days` 后数字是对的，文字不会跟着变。
+- Windows 上点「停止深查」是直接结束进程，文件可能来不及标成「没查完」；已经查完的部分在缓存里，接着查不会重花额度。
+- 健康分只支持 lizard 认得的语言；深查不分语言，但只在 Python 和 TypeScript 上验证过。
+
+## 开发
+
+```bash
+uv run pytest -q                              # 引擎测试，不调大模型
+cd extension && npx vitest run && npx tsc --noEmit
+```
+
+`evals/` 下的脚本要调大模型，不带 `--yes` 只打印要调多少次。随扩展带的第三方库见 `THIRD_PARTY_NOTICES.md`。
