@@ -93,3 +93,18 @@ def test_other_failures_do_not_mention_login(tmp_path):
     with pytest.raises(BackendError) as e:
         CodexBackend(binary=fake).analyze(prompt="x", schema={}, cwd=tmp_path, timeout_s=5)
     assert "登录" not in str(e.value)
+
+
+def _fail_with(tmp_path, stderr_line, name):
+    fake = script(tmp_path, f"echo '{stderr_line}' >&2\nexit 1", name)
+    with pytest.raises(BackendError) as e:
+        CodexBackend(binary=fake).analyze(prompt="x", schema={}, cwd=tmp_path, timeout_s=5)
+    return str(e.value)
+
+
+def test_outdated_cli_and_unusable_model_are_said_in_plain_words(tmp_path):
+    # 实测（2026-12-19，codex-cli 0.142.4）：这两句都是服务端回的 400
+    old = _fail_with(tmp_path, '{"message":"The model requires a newer version of Codex. Please upgrade to the latest app or CLI and try again."}', "old")
+    assert "版本太旧" in old and "升级" in old and "登录" not in old
+    model = _fail_with(tmp_path, '{"message":"The model is not supported when using Codex with a ChatGPT account.","code":"model_not_found"}', "model")
+    assert "模型" in model and "用不了" in model and "登录" not in model

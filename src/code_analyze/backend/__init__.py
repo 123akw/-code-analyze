@@ -44,8 +44,13 @@ def extract_json(text: str) -> dict:
     raise BackendError("bad_output", "AI 的回答里没有找到结果")
 
 
-# 命令行工具说「登录失效」时的几种说法（都按小写比）
-LOGIN_MARKS = ("sign in again", "401 unauthorized", "not logged in", "please run /login", "invalid api key")
+# 命令行工具几种常见失败的说法（都按小写比），换成使用者看得懂、知道下一步做什么的话
+FAILURE_HINTS = [
+    (("requires a newer version",), "{name} 版本太旧，服务端不让用了，请把 {name} 升级到最新版后再试。"),
+    (("model_not_found", "model is not supported"), "{name} 里选的模型这个账号用不了，请在 {name} 里换一个能用的模型，或者在代码体检里另选一个 AI。"),
+    (("sign in again", "401 unauthorized", "not logged in", "please run /login", "invalid api key"),
+     "{name} 的登录失效了，请在终端里重新登录 {name} 后再试。"),
+]
 
 
 def run_cli(argv: list[str], *, stdin: str, cwd: Path, timeout_s: int, name: str) -> str:
@@ -67,8 +72,9 @@ def run_cli(argv: list[str], *, stdin: str, cwd: Path, timeout_s: int, name: str
         raise
     if proc.returncode != 0:
         tail = err.decode("utf-8", errors="replace").strip()[-400:]
-        if any(mark in tail.lower() for mark in LOGIN_MARKS):
-            raise BackendError("failed", f"{name} 的登录失效了，请在终端里重新登录 {name} 后再试。原话：{tail}")
+        for marks, hint in FAILURE_HINTS:
+            if any(mark in tail.lower() for mark in marks):
+                raise BackendError("failed", hint.format(name=name) + f"原话：{tail}")
         raise BackendError("failed", f"{name} 运行失败（退出码 {proc.returncode}）：{tail or '没有给出原因'}")
     return out.decode("utf-8", errors="replace")
 
