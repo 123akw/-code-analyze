@@ -34,7 +34,7 @@ def build_report(root: Path, cfg: Config, files: list[SourceFile], metrics: list
             deep[path] = fresh
 
     healths: dict[str, int] = {}
-    file_rows, checked, findings, ignored_count = [], [], [], 0
+    file_rows, checked, findings, ignored = [], [], [], []
     for m in metrics:
         score, deductions = file_health(m, cfg.health)
         healths[m.path] = score
@@ -45,7 +45,9 @@ def build_report(root: Path, cfg: Config, files: list[SourceFile], metrics: list
             fd = None            # 一行都没读过的不算深查过，不给它打分
         if fd is not None:
             live = [f for f in fd.findings if f.fingerprint not in ignores]
-            ignored_count += len(fd.findings) - len(live)
+            ignored += [{"fingerprint": f.fingerprint, "file": f.file, "line": f.line, "item": f.item, "title": f.title,
+                         "reason": ignores[f.fingerprint].get("reason", ""), "at": ignores[f.fingerprint].get("at", "")}
+                        for f in fd.findings if f.fingerprint in ignores]
             findings += live
             covered_lines = min(m.lines, sum(b - a + 1 for a, b in fd.covered))
             checked.append((covered_lines, live))
@@ -77,7 +79,8 @@ def build_report(root: Path, cfg: Config, files: list[SourceFile], metrics: list
         "files": file_rows,
         "hotspots": hotspots(metrics, healths),
         "findings": [{**asdict(f), "item_name": items[f.item].name} for f in findings],
-        "ignored_count": ignored_count,
+        "ignored_count": len(ignored),
+        "ignored": sorted(ignored, key=lambda e: (e["file"], e["line"], e["fingerprint"])),
         "dropped": sum(fd.dropped for fd in deep.values()),
         "gaps": gaps,
     }

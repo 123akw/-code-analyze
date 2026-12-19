@@ -82,7 +82,7 @@ def test_tool_loop_then_answer(fake_api, project_root):
 
 
 def test_id_and_available():
-    assert ApiBackend("https://api.example.com:8443/v1", "m", "sk-secret").id == "api:api.example.com:m"
+    assert ApiBackend("https://api.example.com:8443/v1", "m", "sk-secret").id == "api:m"
     assert ApiBackend("https://h/v1", "m", "k").available() is True
     for args in (("", "m", "k"), ("https://h/v1", "", "k"), ("https://h/v1", "m", ""), ("file:///etc/passwd", "m", "k")):
         assert ApiBackend(*args).available() is False

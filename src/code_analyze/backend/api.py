@@ -158,7 +158,7 @@ class ApiBackend:
         parsed = urlparse(self.base_url)
         self.host = parsed.hostname or ""
         self._scheme_ok = parsed.scheme in ("http", "https") and bool(self.host)
-        self.id = f"api:{self.host}:{self.model}"
+        self.id = f"api:{self.model}"            # 会写进要提交的 state.json，不带主机名
 
     def __repr__(self) -> str:
         return f"ApiBackend({self.id})"

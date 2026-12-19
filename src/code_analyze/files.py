@@ -64,10 +64,15 @@ def _git_paths(root: Path) -> list[str] | None:
     return [p for p in r.stdout.decode("utf-8", errors="surrogateescape").split("\0") if p]
 
 
+# 没有 .gitignore 可以参考时，这些目录按惯例不是项目自己写的代码
+NOT_OURS = frozenset({"node_modules", "site-packages", "__pycache__", "venv", "vendor", "target", "dist", "build"})
+
+
 def _walk_paths(root: Path) -> list[str]:
     found = []
     for base, dirs, names in os.walk(root):
-        dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+        dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d not in NOT_OURS
+                         and not os.path.exists(os.path.join(base, d, "pyvenv.cfg")))
         for name in names:
             found.append(Path(base, name).relative_to(root).as_posix())
     return found

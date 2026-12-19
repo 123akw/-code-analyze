@@ -94,7 +94,8 @@ def run_cli(argv: list[str], *, stdin: str, cwd: Path, timeout_s: int, name: str
     if was_stopped:
         raise BackendError("stopped", "已停止")
     if proc.returncode != 0:
-        tail = err.decode("utf-8", errors="replace").strip()[-400:]
+        # 有的命令行把出错原因印在标准输出里（Claude Code 的 JSON 输出就是），标准错误是空的
+        tail = (err.decode("utf-8", errors="replace").strip() or out.decode("utf-8", errors="replace").strip())[-400:]
         for marks, hint in FAILURE_HINTS:
             if any(mark in tail.lower() for mark in marks):
                 raise BackendError("failed", hint.format(name=name) + f"原话：{tail}")

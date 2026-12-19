@@ -62,7 +62,7 @@ def test_auto_prefers_claude_then_codex_then_api(fake_bins):
     assert pick("auto", fake_bins.env).id.startswith("claude-code")
     assert pick("auto", fake_bins.without("claude")).id.startswith("codex")
     env = {**fake_bins.without("claude", "codex"), **API}
-    assert pick("auto", env).id == "api:h:m"
+    assert pick("auto", env).id == "api:m"
 
 
 def test_named_choice_never_falls_back(fake_bins):

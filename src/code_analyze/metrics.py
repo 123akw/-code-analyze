@@ -5,6 +5,7 @@ import json
 import subprocess
 from collections import Counter
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 
 import lizard
@@ -89,10 +90,24 @@ def is_shallow(root: Path) -> bool:
     return r.returncode == 0 and r.stdout.strip() == b"true"
 
 
+def _head_time(root: Path) -> int | None:
+    """最后一次提交的时间（秒）。"""
+    try:
+        r = subprocess.run(["git", "-C", str(root), "log", "-1", "--format=%ct"], capture_output=True, timeout=30)
+        return int(r.stdout.strip()) if r.returncode == 0 else None
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return None
+
+
 def churn_counts(root: Path, days: int) -> dict[str, int] | None:
+    """每个文件在最后一次提交之前 days 天里改了几次。从最后一次提交往前数，不从今天数：同一份代码哪天数都是一个结果。"""
     if is_shallow(root):
         return None
-    cmd = ["git", "-C", str(root), "-c", "core.quotepath=false", "log", "--relative", f"--since={days}.days", "--name-only", "--format="]
+    head = _head_time(root)
+    if head is None:
+        return None
+    since = datetime.fromtimestamp(head - days * 86400, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    cmd = ["git", "-C", str(root), "-c", "core.quotepath=false", "log", "--relative", f"--since={since}", "--name-only", "--format="]
     try:
         r = subprocess.run(cmd, capture_output=True, timeout=120)
     except (OSError, subprocess.TimeoutExpired):

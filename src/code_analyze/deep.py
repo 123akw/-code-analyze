@@ -71,6 +71,14 @@ def _file_deep_from(raw: dict) -> FileDeep:
         findings=[Finding(**f) for f in raw["findings"]], dropped=raw["dropped"])
 
 
+def prompt_version() -> str:
+    """提示词模板的指纹。提示词改了口径，以前按老口径查出来的缓存就不能再用。"""
+    try:
+        return hashlib.sha256(_TEMPLATE.read_bytes()).hexdigest()[:12]
+    except OSError:
+        return ""
+
+
 class DeepStore:
     def __init__(self, state_dir: Path):
         self.state_dir = Path(state_dir)
@@ -78,7 +86,7 @@ class DeepStore:
         self.state_file = self.state_dir / "state.json"
 
     def chunk_key(self, chunk: Chunk, checklist_ver: str, backend_id: str, declarations: list[str]) -> str:
-        parts = [chunk.file, chunk.start, chunk.end, chunk.digest, checklist_ver, backend_id, sorted(declarations)]
+        parts = [chunk.file, chunk.start, chunk.end, chunk.digest, checklist_ver, backend_id, sorted(declarations), prompt_version()]
         return hashlib.sha256(json.dumps(parts, ensure_ascii=False).encode("utf-8")).hexdigest()
 
     def read_chunk(self, key: str) -> list | None:
@@ -154,7 +162,8 @@ def head_commit(root: Path) -> str | None:
     except (OSError, subprocess.TimeoutExpired):
         return None
     out = r.stdout.decode("ascii", errors="replace").strip()
-    return out if r.returncode == 0 and len(out) == 40 else None
+    is_id = len(out) in (40, 64) and all(c in "0123456789abcdef" for c in out)
+    return out if r.returncode == 0 and is_id else None
 
 
 def _merge(ranges: list[tuple[int, int]]) -> list[tuple[int, int]]:
