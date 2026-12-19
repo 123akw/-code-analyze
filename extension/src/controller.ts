@@ -20,8 +20,8 @@ export interface EngineLike {
   doctor(): Promise<Doctor>
   readReport(): Promise<Report | null>
   scan(): Promise<Report>
-  estimate(target: string): Promise<Estimate>
-  deep(target: string, onEvent: (e: DeepEvent) => void): { done: Promise<number>; stop(): void }
+  estimate(target: string, force?: boolean): Promise<Estimate>
+  deep(target: string, onEvent: (e: DeepEvent) => void, force?: boolean): { done: Promise<number>; stop(): void }
   ignore(fingerprint: string, reason: string): Promise<Report>
   unignore(fingerprint: string): Promise<Report>
   lastError: string
@@ -42,6 +42,7 @@ export class Controller {
   protected readonly actions: Record<string, (arg?: string) => Promise<void> | void> = {
     scan: async () => { await this.scan() },
     askDeep: arg => this.askDeep(arg),
+    askRecheck: arg => this.askDeep(arg, true),
     confirmDeep: () => this.confirmDeep(),
     stopDeep: () => this.stopDeep(),
     cancelDeep: () => this.cancelDeep(),
@@ -65,6 +66,10 @@ export class Controller {
   /** 动作一个接一个做，不交叉。不认识的动作不理。 */
   handle(action: string, arg?: string): Promise<void> {
     if (!Object.prototype.hasOwnProperty.call(this.actions, action)) return Promise.resolve()
+    if (action === 'stopDeep') {          // 停止不排队：前面有个输入框开着，也要能马上停
+      this.stopDeep()
+      return Promise.resolve()
+    }
     return this.enqueue(async () => { await this.actions[action](arg) })
   }
 
@@ -137,16 +142,17 @@ export class Controller {
     }
   }
 
-  private async askDeep(target?: string): Promise<void> {
+  /** force：不用上次的结果，全部重查。 */
+  private async askDeep(target?: string, force = false): Promise<void> {
     if (!target || this.busy()) return
     if (!this.report && !(await this.scan())) return
     try {
       const doctor = await this.engine.doctor()
-      const base: UiState = { view: 'noai', deepTarget: target, collapsed: this.ui.collapsed, selected: this.ui.selected }
+      const base: UiState = { view: 'noai', deepTarget: target, force, collapsed: this.ui.collapsed, selected: this.ui.selected }
       if (doctor.selected === null) {
         this.ui = base
       } else {
-        const estimate = await this.engine.estimate(target)
+        const estimate = await this.engine.estimate(target, force)
         const ai = await this.host.aiLabel()
         this.ui = { ...base, view: 'confirm', estimate, aiLabel: ai.label, aiSendsTo: ai.sendsTo }
       }
@@ -164,10 +170,11 @@ export class Controller {
     this.stopping = false
     this.lastEventError = undefined
     this.ui = { ...this.ui, view: 'deep', progress: undefined, note: undefined, detail: undefined }
-    const run = this.engine.deep(target, e => this.onDeepEvent(e))
+    const run = this.engine.deep(target, e => this.onDeepEvent(e), this.ui.force === true)
     this.run = run
     this.render()
-    void run.done.then(code => this.enqueue(() => this.finished(code)))
+    // 没起来（比如钥匙串读不了）也要收尾，不能一直停在「正在深查」
+    void run.done.then(code => code, () => -1).then(code => this.enqueue(() => this.finished(code)))
   }
 
   private onDeepEvent(e: DeepEvent): void {
@@ -187,7 +194,7 @@ export class Controller {
       this.setReport(await this.engine.readReport())
     } catch { /* 读不了就先用手上的结果，下面照常收尾 */ }
     const said = this.engine.lastError.trim().slice(-600) || undefined
-    const keep = { deepTarget: target, collapsed: this.ui.collapsed, selected: this.ui.selected }
+    const keep = { deepTarget: target, force: this.ui.force, collapsed: this.ui.collapsed, selected: this.ui.selected }
     if (code === 0) {
       const count = this.report ? this.report.findings.filter(f => f.file === target).length : 0
       this.ui = { ...keep, view: 'result', note: count > 0 ? 'done' : 'clean' }
@@ -203,9 +210,11 @@ export class Controller {
   }
 
   private stopDeep(): void {
-    if (!this.run) return
+    if (!this.run || this.stopping) return
     this.stopping = true
     this.run.stop()
+    this.ui = { ...this.ui, stopping: true }       // 马上让人看到「点到了」
+    this.render()
   }
 
   private cancelDeep(): void {

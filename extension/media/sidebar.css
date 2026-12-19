@@ -61,3 +61,9 @@ section { border-top: 1px solid var(--line); }
 .pad { padding: 4px 16px 10px 30px; }
 .gaps { padding: 0 16px 10px 30px; display: flex; flex-direction: column; gap: 4px; }
 .gap { display: grid; grid-template-columns: 34px 40px minmax(0, 1fr); gap: 8px; }
+
+/* 热点里「为什么是这个分」：点开看每一条扣分 */
+.why { color: var(--vscode-descriptionForeground); }
+.why summary { cursor: pointer; }
+.why summary:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
+.why ul { margin: 2px 0 0; padding-left: 18px; }

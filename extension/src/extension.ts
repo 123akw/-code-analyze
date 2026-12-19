@@ -30,7 +30,7 @@ class LazyEngine implements EngineLike {
   private async launch(): Promise<Launch> {
     const cfg = vscode.workspace.getConfiguration('codeAnalyze')
     const custom = (cfg.get<string>('enginePath') ?? '').trim()
-    if (custom) return { command: custom, args: [], env: {} }
+    if (custom) return { command: custom, args: [], env: {}, cwd: this.extensionDir }
     const python = await findPython(candidates(cfg.get<string>('pythonPath') ?? '', process.platform), probeVersion)
     return bundledLaunch(python.bin, this.extensionDir)
   }
@@ -40,14 +40,14 @@ class LazyEngine implements EngineLike {
   async doctor() { return (await this.get()).doctor() }
   async readReport() { return (await this.get()).readReport() }
   async scan() { return (await this.get()).scan() }
-  async estimate(target: string) { return (await this.get()).estimate(target) }
+  async estimate(target: string, force = false) { return (await this.get()).estimate(target, force) }
   async ignore(fingerprint: string, reason: string) { return (await this.get()).ignore(fingerprint, reason) }
   async unignore(fingerprint: string) { return (await this.get()).unignore(fingerprint) }
-  deep(target: string, onEvent: (e: DeepEvent) => void) {
+  deep(target: string, onEvent: (e: DeepEvent) => void, force = false) {
     let stop = () => {}
     let stopped = false
     const done = this.get().then(engine => {
-      const run = engine.deep(target, onEvent)
+      const run = engine.deep(target, onEvent, force)
       stop = run.stop
       if (stopped) run.stop()
       return run.done

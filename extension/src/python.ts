@@ -53,6 +53,7 @@ export function bundledLaunch(python: string, extensionDir: string): Launch {
   return {
     command,
     args: [...args, '-m', 'code_analyze'],
+    cwd: engine,                         // 在引擎自己的目录里启动，不在被检查的项目里
     env: {
       PYTHONPATH: [engine, path.join(engine, 'vendor')].join(path.delimiter),
       PYTHONDONTWRITEBYTECODE: '1',      // 不往扩展目录里写缓存

@@ -63,14 +63,15 @@ function results(m: SidebarModel): string {
   const hotRows = m.hot.map(h =>
     `<div class="hot"><div class="col"><span class="mono">${esc(h.path)}</span><span class="meta"><span>${esc(h.lines)} 行</span>`
     + `${h.churn === null ? '' : `<span>近 90 天改 ${esc(h.churn)} 次</span>`}<span class="tone-${h.tone}">健康 ${esc(h.health)} ${esc(h.grade)}</span>`
-    + `${h.status ? `<span>${esc(h.status)}</span>` : ''}${h.by ? `<span>由 ${esc(h.by)} 查</span>` : ''}</span></div>`
-    + `<button class="sub" data-action="askDeep" data-arg="${esc(h.path)}">${esc(h.button)}</button></div>`).join('')
+    + `${h.status ? `<span>${esc(h.status)}</span>` : ''}${h.by ? `<span>由 ${esc(h.by)} 查</span>` : ''}</span>`
+    + `${h.why.length ? `<details class="why"><summary>为什么是这个分</summary><ul>${h.why.map(w => `<li>${esc(w)}</li>`).join('')}</ul></details>` : ''}</div>`
+    + `<button class="sub" data-action="${esc(h.action)}" data-arg="${esc(h.path)}">${esc(h.button)}</button></div>`).join('')
   const hot = section('hot', m.open.hot, '热点', '', '又乱又常改的文件，最该先看',
-    `<div>${hotRows || p('没有健康分低的文件。想深查某个文件，在资源管理器里右键它，选「代码体检：深查这个文件」。', 'dim pad')}</div>`)
+    `<div>${m.hotNote ? p(m.hotNote, 'dim pad') : ''}${hotRows || p('没有健康分低的文件。想深查某个文件，在资源管理器里右键它，选「代码体检：深查这个文件」。', 'dim pad')}</div>`)
 
   const empty = m.findEmpty === 'unchecked' ? p('还没有发现。深查过的文件，查出的问题会列在这里。', 'dim pad')
     : m.findEmpty === 'clean' ? p('深查过的文件里没发现清单上的问题。', 'dim pad') : ''
-  const find = section('find', m.open.find, '发现', '', m.findSummary, `<div>${empty}${m.findings.map(findingRow).join('')}</div>`)
+  const find = section('find', m.open.find, '发现', '', m.findSummary, `<div>${empty}${m.findings.map(findingRow).join('')}${m.findNote ? p(m.findNote, 'dim pad') : ''}</div>`)
 
   const gap = m.gaps.length
     ? section('gap', m.open.gap, '缺的环节', '', '', `<div class="gaps">${m.gaps.map(g =>

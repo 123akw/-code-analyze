@@ -83,12 +83,14 @@
         "codeAnalyze.pythonPath": {
           "type": "string",
           "default": "",
-          "description": "Python 3.9 以上的路径。留空就自动找。"
+          "description": "Python 3.9 以上的路径。留空就自动找。",
+          "scope": "machine"
         },
         "codeAnalyze.enginePath": {
           "type": "string",
           "default": "",
-          "description": "改用这个命令当引擎。留空就用随扩展带的引擎。"
+          "description": "改用这个命令当引擎。留空就用随扩展带的引擎。",
+          "scope": "machine"
         },
         "codeAnalyze.ai": {
           "type": "string",
@@ -105,27 +107,32 @@
             "Codex",
             "自配接口"
           ],
-          "description": "深查用哪个 AI。"
+          "description": "深查用哪个 AI。",
+          "scope": "application"
         },
         "codeAnalyze.api.baseUrl": {
           "type": "string",
           "default": "",
-          "description": "自配接口的地址（兼容 OpenAI 的 /chat/completions）。密钥不在这里填，用命令「代码体检：选择用哪个 AI」。"
+          "description": "自配接口的地址（兼容 OpenAI 的 /chat/completions）。密钥不在这里填，用命令「代码体检：选择用哪个 AI」。",
+          "scope": "application"
         },
         "codeAnalyze.api.model": {
           "type": "string",
           "default": "",
-          "description": "自配接口的模型名。"
+          "description": "自配接口的模型名。",
+          "scope": "application"
         },
         "codeAnalyze.claudeCode.model": {
           "type": "string",
           "default": "",
-          "description": "用 Claude Code 深查时用哪个模型。留空就用它自己的缺省模型。可以填 fable、opus、sonnet 或完整的模型名。"
+          "description": "用 Claude Code 深查时用哪个模型。留空就用它自己的缺省模型。可以填 fable、opus、sonnet 或完整的模型名。",
+          "scope": "application"
         },
         "codeAnalyze.codex.model": {
           "type": "string",
           "default": "",
-          "description": "用 Codex 深查时用哪个模型。留空就用它自己的缺省模型。"
+          "description": "用 Codex 深查时用哪个模型。留空就用它自己的缺省模型。",
+          "scope": "application"
         }
       }
     }

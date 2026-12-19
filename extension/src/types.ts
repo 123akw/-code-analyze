@@ -62,6 +62,7 @@ export interface Report {
   commit: string | null
   generated_at: string
   has_git: boolean
+  shallow?: boolean
   totals: { files: number; lines: number }
   scores: { health: number; health_grade: Grade; impl: number | null; guard: number | null; alert: number | null; total: number | null; capped: string[]; coverage: number }
   files: FileRow[]
@@ -72,7 +73,8 @@ export interface Report {
   gaps: { layer: Layer; item: string; name: string; count: number }[]
 }
 
-export interface Launch { command: string; args: string[]; env: Record<string, string> }
+/** cwd：引擎在哪个目录里启动。绝不能是被检查的项目——Python 会把当前目录里的文件当模块加载。 */
+export interface Launch { command: string; args: string[]; env: Record<string, string>; cwd: string }
 export interface Doctor { engine: string; python: string; git: boolean; backends: { id: string; found: boolean; version: string }[]; selected: string | null }
 export interface Estimate { lines: number; chunks: number; cached_chunks: number; minutes: number; backend: string | null }
 export type DeepEvent = { event: 'start' | 'chunk' | 'error' | 'file' | 'done'; [k: string]: unknown }

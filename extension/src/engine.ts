@@ -15,7 +15,7 @@ export class Engine {
 
   private async start(args: string[], withBackend: boolean) {
     const env = { ...process.env, ...this.launch.env, ...(withBackend ? await this.backendEnv() : {}) }
-    return spawn(this.launch.command, [...this.launch.args, ...args], { cwd: this.root, env, windowsHide: true })
+    return spawn(this.launch.command, [...this.launch.args, ...args], { cwd: this.launch.cwd, env, windowsHide: true })
   }
 
   private async run(args: string[], withBackend = false): Promise<Result> {
@@ -67,16 +67,17 @@ export class Engine {
     return this.freshReport()
   }
 
-  async estimate(target: string): Promise<Estimate> {
-    return Engine.lastJson<Estimate>(await this.ok(['deep', '--estimate', '--root', this.root, '--', target], true))
+  /** force：不用上次的结果，全部重查。 */
+  async estimate(target: string, force = false): Promise<Estimate> {
+    return Engine.lastJson<Estimate>(await this.ok(['deep', '--estimate', ...(force ? ['--force'] : []), '--root', this.root, '--', target], true))
   }
 
   /** done 给退出码（0 查完，4 没查完，3 没有能用的 AI，-1 引擎没起来）；stop 让引擎收尾后退出。 */
-  deep(target: string, onEvent: (e: DeepEvent) => void): { done: Promise<number>; stop(): void } {
+  deep(target: string, onEvent: (e: DeepEvent) => void, force = false): { done: Promise<number>; stop(): void } {
     let child: ReturnType<typeof spawn> | undefined
     let stopped = false
     const done = (async () => {
-      child = await this.start(['deep', '--json-events', '--root', this.root, '--', target], true)
+      child = await this.start(['deep', '--json-events', ...(force ? ['--force'] : []), '--root', this.root, '--', target], true)
       if (stopped) child.kill('SIGTERM')
       const running = child
       return new Promise<number>(resolve => {

@@ -52,7 +52,7 @@ describe('buildSidebar', () => {
   })
   it('findings say when they are out of date', () => {
     const m = buildSidebar(mock, ui)
-    expect(m.findings.find(f => f.where === 'notify/alerts.ts:57')!.stale).toBe('已过期，代码改过了')
+    expect(m.findings.find(f => f.where === 'notify/alerts.ts:57')!.stale).toBe('已过期，代码改过了（上次查的是提交 abc1234）')
     const r = clone(mock); r.findings[0].status = 'recheck'
     expect(buildSidebar(r, ui).findings[0].stale).toBe('原来那行代码找不到了，重查后才准')
     expect(buildSidebar(partial(), ui).findings.every(f => f.stale !== '这个文件没查完')).toBe(true)

@@ -12,6 +12,8 @@ export class FakeEngine implements EngineLike {
   unignoreCalls: string[] = []
   deepTargets: string[] = []
   stopCalls = 0
+  estimateForce: boolean[] = []
+  deepForce: boolean[] = []
   lastError = ''
   report: Report | null | 'corrupt'
   private finish?: (code: number) => void
@@ -35,13 +37,15 @@ export class FakeEngine implements EngineLike {
     if (this.report === null || this.report === 'corrupt') this.report = clone(mock)
     return clone(this.report)
   }
-  async estimate(target: string): Promise<Estimate> {
+  async estimate(target: string, force = false): Promise<Estimate> {
     this.estimateCalls++
+    this.estimateForce.push(force)
     const lines = (this.report as Report).files.find(f => f.path === target)?.lines ?? 100
     return { lines, chunks: Math.ceil(lines / 1200), cached_chunks: 0, minutes: Math.max(1, Math.round(lines / 600)), backend: 'claude-code:default' }
   }
-  deep(target: string, onEvent: (e: DeepEvent) => void) {
+  deep(target: string, onEvent: (e: DeepEvent) => void, force = false): { done: Promise<number>; stop(): void } {
     this.deepTargets.push(target)
+    this.deepForce.push(force)
     this.onEvent = onEvent
     const done = new Promise<number>(resolve => { this.finish = resolve })
     return { done, stop: () => { this.stopCalls++ } }

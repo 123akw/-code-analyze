@@ -6,7 +6,7 @@ const argv = process.argv.slice(2)
 const cmd = argv[0]
 const root = argv[argv.indexOf('--root') + 1]
 if (process.env.FAKE_LOG) {
-  appendFileSync(process.env.FAKE_LOG, JSON.stringify({ argv, key: process.env.CODE_ANALYZE_API_KEY ?? null }) + '\n')
+  appendFileSync(process.env.FAKE_LOG, JSON.stringify({ argv, key: process.env.CODE_ANALYZE_API_KEY ?? null, cwd: process.cwd() }) + '\n')
 }
 const say = (o) => process.stdout.write(JSON.stringify(o) + '\n')
 const report = { schema: 1, engine_version: 'fake', root, commit: null, generated_at: '2026-12-19T00:00:00Z', has_git: false,

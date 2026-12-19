@@ -1,5 +1,5 @@
 // 把引擎的结果和界面状态变成「侧边栏上要显示什么」。纯函数，不碰 VS Code。
-import type { Estimate, Finding, Report, Severity } from './types'
+import type { Deduction, Estimate, Finding, Report, Severity } from './types'
 
 export type View = 'empty' | 'scanning' | 'result' | 'confirm' | 'deep' | 'nopython' | 'noengine' | 'noai' | 'broken' | 'unreadable'
 
@@ -7,6 +7,8 @@ export interface UiState {
   view: View
   selected?: string                 // 选中的发现的指纹
   deepTarget?: string
+  force?: boolean                   // 这次深查不用上次的结果，全部重查
+  stopping?: boolean                // 点了停止，引擎还在收尾
   estimate?: Estimate
   aiLabel?: string
   aiSendsTo?: string                // 用自配接口时，代码会发去的主机名
@@ -20,7 +22,7 @@ export type Tone = 'ok' | 'fg' | 'warn' | 'err' | 'dim'
 export interface Btn { label: string; action: string; arg?: string; primary?: boolean }
 export interface ScoreRow { label: string; value: string; tag: string; width: number; tone: Tone }
 export interface FindingRow { fp: string; sev: string; tone: Tone; title: string; where: string; stale: string; on: boolean }
-export interface HotRow { path: string; lines: string; churn: string | null; health: string; grade: string; tone: Tone; status: string; by: string; button: string }
+export interface HotRow { path: string; lines: string; churn: string | null; health: string; grade: string; tone: Tone; status: string; by: string; button: string; action: string; why: string[] }
 export interface GapRow { layer: string; count: number; names: string }
 /** 没有结果可看时占满整个侧边栏的说明。 */
 export interface Screen { title?: string; tone?: Tone; lines: string[]; dim?: string; detail?: string; busy?: boolean; buttons: Btn[] }
@@ -42,6 +44,8 @@ export interface SidebarModel {
   findings: FindingRow[]
   findSummary: string
   findEmpty?: 'unchecked' | 'clean'
+  hotNote?: string                  // 为什么没有修改次数
+  findNote?: string                 // AI 报了、但引用对不上代码而没采用的条数
   gaps: GapRow[]
   open: { first: boolean; hot: boolean; find: boolean; gap: boolean }
 }
@@ -85,6 +89,22 @@ function screenOf(ui: UiState): Screen | undefined {
   }
 }
 
+const shortCommit = (commit: string | null | undefined): string => (commit ? `（上次查的是提交 ${commit.slice(0, 7)}）` : '')
+
+/** 一条健康分扣分，写成人话。函数名来自被查的代码，显示时要转义（render 里做）。 */
+function deductionText(d: Deduction): string {
+  const lost = `扣 ${d.points} 分`
+  switch (d.metric) {
+    case 'lines': return `文件有 ${fmt(d.value)} 行，${lost}`
+    case 'func_lines': return `函数 ${d.where} 有 ${fmt(d.value)} 行，${lost}`
+    case 'ccn': return `函数 ${d.where} 分支太多（复杂度 ${d.value}），${lost}`
+    case 'nesting': return `函数 ${d.where} 嵌套了 ${d.value} 层，${lost}`
+    case 'dup': return `${Math.round(d.value * 100)}% 的代码和别处重复，${lost}`
+    case 'churn': return `近期改了 ${d.value} 次，${lost}`
+    default: return `${d.metric}：${lost}`
+  }
+}
+
 function panelOf(ui: UiState, countFor: (file: string) => number): Panel | undefined {
   const file = ui.deepTarget ?? ''
   switch (ui.view) {
@@ -93,6 +113,7 @@ function panelOf(ui: UiState, countFor: (file: string) => number): Panel | undef
       if (ui.estimate) {
         lines.push(`要读约 ${fmt(ui.estimate.lines)} 行，预计 ${Math.max(1, ui.estimate.minutes)} 分钟（估计值）。`)
         if (ui.estimate.cached_chunks > 0) lines.push('其中一部分上次查过、代码没变，会直接用上次的结果。')
+        if (ui.force) lines.push('会全部重新查一遍，不用上次的结果。')
       }
       if (ui.aiLabel) lines.push(`用 ${ui.aiLabel} 来查。`)
       return { border: 'accent', title: `深查 ${file}？`, lines,
@@ -103,6 +124,7 @@ function panelOf(ui: UiState, countFor: (file: string) => number): Panel | undef
     case 'deep': {
       const p = ui.progress
       const pct = p && p.total > 0 ? Math.round((p.done / p.total) * 100) : 0
+      if (ui.stopping) return { border: 'line', title: `正在停止深查 ${file}`, bar: 'busy', lines: ['已经查完的部分会留着。'], buttons: [] }
       const tail = '可以接着干别的，查完会在这里提示。'
       return { border: 'line', title: `正在深查 ${file}`, bar: p && p.done > 0 ? pct : 'busy',
         lines: [p && p.done > 0 ? `已读约 ${pct}%，目前发现 ${p.findings} 条。${tail}` : `刚开始读。${tail}`],
@@ -164,7 +186,7 @@ export function buildSidebar(report: Report | null, ui: UiState): SidebarModel {
   const byPath = new Map(report.files.map(f => [f.path, f]))
   const row = (f: Finding): FindingRow => ({
     fp: f.fingerprint, sev: sevText(f.severity), tone: SEV_TONE[f.severity] ?? 'dim', title: f.title, where: `${f.file}:${f.line}`,
-    stale: f.status === 'stale' ? '已过期，代码改过了'
+    stale: f.status === 'stale' ? `已过期，代码改过了${shortCommit(byPath.get(f.file)?.deep?.commit)}`
       : f.status === 'recheck' ? '原来那行代码找不到了，重查后才准'
       : byPath.get(f.file)?.deep?.status === 'partial' ? '这个文件没查完' : '',
     on: ui.selected === f.fingerprint,
@@ -178,7 +200,9 @@ export function buildSidebar(report: Report | null, ui: UiState): SidebarModel {
     const d = f.deep
     const status = !d ? '' : d.status === 'partial' ? '没查完' : d.status === 'stale' ? '已过期' : '已查'
     return [{ path, lines: fmt(f.lines), churn: f.churn === null ? null : String(f.churn), health: String(f.health), grade: f.grade, tone: tone(f.health),
-      status, by: d ? backendName(d.backend) : '', button: !d ? '深查' : d.status === 'partial' ? '接着查' : '重查' }]
+      status, by: d ? backendName(d.backend) : '', button: !d ? '深查' : d.status === 'partial' ? '接着查' : '重查',
+      // 查过的文件再查，要的是「真的再查一遍」；代码没变时普通深查只会拿回上次的结果
+      action: d && d.status !== 'partial' ? 'askRecheck' : 'askDeep', why: (f.deductions ?? []).map(deductionText) }]
   })
 
   const gaps: GapRow[] = LAYERS.map(layer => {
@@ -197,6 +221,9 @@ export function buildSidebar(report: Report | null, ui: UiState): SidebarModel {
     findings: sorted.map(row),
     findSummary: sorted.length ? `高 ${count('high')}　中 ${count('medium')}　低 ${count('low')}` : '',
     findEmpty: sorted.length ? undefined : report.files.some(f => f.deep) ? 'clean' : 'unchecked',
+    hotNote: !report.has_git ? '这个目录不是 git 仓库，看不到哪些文件常改，热点只按代码有多乱来排。'
+      : report.shallow ? '这是浅克隆，提交历史不全，没有算修改次数，热点只按代码有多乱来排。' : undefined,
+    findNote: report.dropped > 0 ? `AI 另外报了 ${report.dropped} 条，引用的代码在文件里对不上，没有采用。` : undefined,
     gaps,
   }
 }

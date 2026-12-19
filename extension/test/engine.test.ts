@@ -21,14 +21,14 @@ const write = (rel: string, text: string) => {
 beforeEach(() => {
   tmp = mkdtempSync(path.join(os.tmpdir(), 'ca-ext-'))
   log = path.join(tmp, 'calls.jsonl')
-  fakeLaunch = { command: process.execPath, args: [FAKE], env: { FAKE_LOG: log } }
+  fakeLaunch = { command: process.execPath, args: [FAKE], env: { FAKE_LOG: log }, cwd: os.tmpdir() }
   engine = new Engine(fakeLaunch, tmp, noEnv)
 })
 afterEach(() => rmSync(tmp, { recursive: true, force: true }))
 
 describe('engine', () => {
   it('engine that cannot start → EngineMissing', async () => {
-    await expect(new Engine({ command: 'no-such-engine', args: [], env: {} }, tmp, noEnv).doctor()).rejects.toBeInstanceOf(EngineMissing)
+    await expect(new Engine({ command: 'no-such-engine', args: [], env: {}, cwd: os.tmpdir() }, tmp, noEnv).doctor()).rejects.toBeInstanceOf(EngineMissing)
   })
   it('doctor returns what the engine printed', async () => {
     expect(await engine.doctor()).toMatchObject({ engine: 'fake', selected: 'claude-code:default' })
@@ -52,7 +52,7 @@ describe('engine', () => {
     write('.code-analyze/report.json', '[1]')
     await expect(engine.readReport()).rejects.toBeInstanceOf(ReportUnreadable)
   })
-  it('scan runs in the project root and returns the fresh report', async () => {
+  it('scan is told the project root and returns the fresh report', async () => {
     const report = await engine.scan()
     expect(report.scores.health).toBe(90)
     expect(calls()[0].argv).toEqual(['scan', '--root', tmp])
@@ -78,7 +78,7 @@ describe('engine', () => {
     expect(seen).toEqual(['start', 'done'])
   })
   it('deep on an engine that cannot start resolves with -1 instead of hanging', async () => {
-    expect(await new Engine({ command: 'no-such-engine', args: [], env: {} }, tmp, noEnv).deep('a.py', () => {}).done).toBe(-1)
+    expect(await new Engine({ command: 'no-such-engine', args: [], env: {}, cwd: os.tmpdir() }, tmp, noEnv).deep('a.py', () => {}).done).toBe(-1)
   })
   it('ignore passes the reason as one argument even with spaces and quotes', async () => {
     await engine.ignore('abc', '有意为之 "见 #12"')
