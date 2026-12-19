@@ -1,0 +1,33 @@
+from __future__ import annotations
+
+import hashlib
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from code_analyze.files import SourceFile
+
+
+def make_sf(root: Path, rel: str, text: str, language: str = "") -> SourceFile:
+    p = root / rel
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(text, encoding="utf-8")
+    return SourceFile(path=rel, abs=p, language=language, lines=text.count("\n"), digest=hashlib.sha256(text.encode()).hexdigest())
+
+
+def git(root: Path, *args: str) -> str:
+    return subprocess.run(["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", *args],
+                          check=True, capture_output=True, text=True).stdout
+
+
+@pytest.fixture
+def git_repo(tmp_path: Path) -> Path:
+    git(tmp_path, "init", "-q")
+    for n in range(3):
+        (tmp_path / "a.py").write_text(f"x = {n}\n")
+        if n == 0:
+            (tmp_path / "b.py").write_text("y = 1\n")
+        git(tmp_path, "add", "-A")
+        git(tmp_path, "commit", "-q", "-m", f"c{n}")
+    return tmp_path
