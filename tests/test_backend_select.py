@@ -110,3 +110,14 @@ def test_hanging_version_check_is_cut_off(fake_bins, monkeypatch):
     started = time.monotonic()
     assert detect(env)[0].found is False
     assert time.monotonic() - started < 4
+
+
+def test_each_cli_has_its_own_model_setting(fake_bins):
+    # 用户 2026-12-19：用 Claude Code、Codex 时也要能自己选模型
+    env = {**fake_bins.env, "CODE_ANALYZE_CLAUDE_MODEL": "opus", "CODE_ANALYZE_CODEX_MODEL": "some-codex-model"}
+    assert pick("auto", env).id == "claude-code:opus"                 # 自动选中时也生效
+    assert pick("claude-code", env).id == "claude-code:opus"
+    assert pick("codex", env).id == "codex:some-codex-model"
+    # 各管各的：给接口配的模型名盖不过专门给这个命令行选的
+    assert pick("claude-code", {**env, "CODE_ANALYZE_MODEL": "my-api-model"}).id == "claude-code:opus"
+    assert pick("auto", {**fake_bins.env, "CODE_ANALYZE_CODEX_MODEL": "x"}).id == "claude-code:default"

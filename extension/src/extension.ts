@@ -1,11 +1,14 @@
 // 扩展入口：把控制器接到 VS Code 上。这里只做接线，行为都在 controller.ts。
+import { readFile } from 'node:fs/promises'
+import os from 'node:os'
 import path from 'node:path'
 import * as vscode from 'vscode'
+import { aiLabel, backendEnv, runChooseAI, type AiSettings, type AiStore, type AiUi } from './ai'
 import { Controller, type EngineLike, type Host } from './controller'
 import { Engine } from './engine'
 import { bundledLaunch, candidates, findPython, probeVersion } from './python'
 import { SidebarView } from './sidebarView'
-import type { DeepEvent, Finding, Launch } from './types'
+import type { DeepEvent, Doctor, Finding, Launch } from './types'
 
 /** 第一次用到时才去找 Python、起引擎；设置改了或点了「重新检测」就重新找。 */
 class LazyEngine implements EngineLike {
@@ -51,6 +54,60 @@ class LazyEngine implements EngineLike {
   }
 }
 
+const SECRET = 'codeAnalyze.apiKey'
+const SETTING: Record<keyof AiSettings, string> = { ai: 'ai', baseUrl: 'api.baseUrl', model: 'api.model', claudeModel: 'claudeCode.model', codexModel: 'codex.model' }
+
+/** 设置存在 VS Code 的用户设置里，密钥只存进系统钥匙串。 */
+function aiStore(context: vscode.ExtensionContext): AiStore {
+  const cfg = () => vscode.workspace.getConfiguration('codeAnalyze')
+  const text = (key: keyof AiSettings) => cfg().get<string>(SETTING[key]) ?? ''
+  return {
+    get: () => {
+      const ai = text('ai')
+      return { ai: ai === 'claude-code' || ai === 'codex' || ai === 'api' ? ai : 'auto', baseUrl: text('baseUrl'), model: text('model'), claudeModel: text('claudeModel'), codexModel: text('codexModel') }
+    },
+    set: async patch => {
+      for (const [key, value] of Object.entries(patch) as [keyof AiSettings, string][]) {
+        await cfg().update(SETTING[key], value, vscode.ConfigurationTarget.Global)
+      }
+    },
+    getKey: async () => context.secrets.get(SECRET),
+    setKey: async key => { await context.secrets.store(SECRET, key) },
+  }
+}
+
+const aiUi: AiUi = {
+  async pick(items, title) {
+    const shown = items.map((item, index) => ({ label: item.label, description: item.description, picked: item.picked, index }))
+    const quick = vscode.window.createQuickPick<(typeof shown)[number]>()
+    quick.title = '代码体检'
+    quick.placeholder = title
+    quick.items = shown
+    quick.activeItems = shown.filter(i => i.picked)
+    return new Promise(resolve => {
+      let chosen: number | undefined
+      quick.onDidAccept(() => { chosen = quick.selectedItems[0]?.index; quick.hide() })
+      quick.onDidHide(() => { quick.dispose(); resolve(chosen) })
+      quick.show()
+    })
+  },
+  input: o => Promise.resolve(vscode.window.showInputBox({
+    title: '代码体检', prompt: o.prompt, placeHolder: o.placeholder, value: o.value, password: o.password, ignoreFocusOut: true,
+    validateInput: o.validate ? v => o.validate!(v) ?? null : undefined,
+  })),
+}
+
+/** Codex 存在本机的模型清单；读不到就只给「缺省」和「自己填」。 */
+async function codexModelCache(): Promise<string | undefined> {
+  try {
+    return await readFile(path.join(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'models_cache.json'), 'utf8')
+  } catch {
+    return undefined
+  }
+}
+
+const NO_DOCTOR: Doctor = { engine: '', python: '', git: false, backends: [], selected: null }
+
 export function activate(context: vscode.ExtensionContext): void {
   const folder = vscode.workspace.workspaceFolders?.[0]
   let controller: Controller | undefined
@@ -73,7 +130,9 @@ export function activate(context: vscode.ExtensionContext): void {
   }
 
   const root = folder.uri.fsPath
-  const engine = new LazyEngine(root, context.extensionPath, async () => ({}))
+  const store = aiStore(context)
+  const engine = new LazyEngine(root, context.extensionPath, () => backendEnv(store))
+  const doctor = () => engine.doctor().catch(() => NO_DOCTOR)
 
   const host: Host = {
     post: html => view.post(html),
@@ -97,8 +156,8 @@ export function activate(context: vscode.ExtensionContext): void {
     setFindings: (_findings: Finding[]) => { /* 波浪线在任务 17 接上 */ },
     info: msg => { void vscode.window.showInformationMessage(msg) },
     openSettings: () => { void vscode.commands.executeCommand('workbench.action.openSettings', 'codeAnalyze') },
-    chooseAI: async () => { /* 任务 16B 接上 */ },
-    aiLabel: async () => ({ label: undefined, sendsTo: undefined }),
+    chooseAI: async () => { await runChooseAI(store, await doctor(), aiUi, await codexModelCache()) },
+    aiLabel: async () => aiLabel(await doctor(), store.get()),
     askReason: async () => undefined,
   }
 

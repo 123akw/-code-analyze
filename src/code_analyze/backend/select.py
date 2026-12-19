@@ -82,8 +82,9 @@ def pick(choice: str, env: dict) -> Backend:
         model = env.get("CODE_ANALYZE_MODEL") or None
         if not found[choice]:
             raise NoBackend("接口还没配好：地址、模型名、密钥缺一不可" if choice == "api" else f"没找到 {NAMES[choice]}，或者它运行不了")
+    # 专门给这个命令行选的模型优先；按名字选时才退回通用的 CODE_ANALYZE_MODEL
     if choice == "claude-code":
-        return ClaudeCodeBackend(binary=probed["claude-code"][0], model=model)
+        return ClaudeCodeBackend(binary=probed["claude-code"][0], model=env.get("CODE_ANALYZE_CLAUDE_MODEL") or model)
     if choice == "codex":
-        return CodexBackend(binary=probed["codex"][0], model=model)
+        return CodexBackend(binary=probed["codex"][0], model=env.get("CODE_ANALYZE_CODEX_MODEL") or model)
     return _api(env)
