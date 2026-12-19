@@ -55,3 +55,12 @@ def test_cli_refuses_to_overwrite_a_foreign_skill(tmp_path):
     r = run_cli("install-skill", root=tmp_path, state=tmp_path / "s", env={"HOME": str(home)})
     assert r.code == 2 and "--force" in r.stderr and mine.read_text() == "我自己写的"
     assert run_cli("install-skill", "--force", root=tmp_path, state=tmp_path / "s", env={"HOME": str(home)}).code == 0
+
+
+def test_description_also_covers_changes_that_need_no_table():
+    # 触发说明里要讲到「小改动也过一眼」，不然只改文字的活根本不会加载这个技能，那一句「不涉及」就没人写
+    from code_analyze.knowledge import load_checklist
+    from code_analyze.skillgen import render_skill
+
+    head = render_skill(load_checklist()).split("---")[1]
+    assert "写方案" in head and "不涉及防护和告警" in head

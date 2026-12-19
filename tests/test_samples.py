@@ -83,3 +83,10 @@ def test_skill_check_rules():
 def test_skill_check_refuses_without_yes(capsys):
     assert run_skill_check.main([]) == 0
     assert "3 次" in capsys.readouterr().out
+
+
+def test_skill_check_can_run_one_case(capsys):
+    import run_skill_check
+
+    assert run_skill_check.main(["--only", "ui"]) == 0
+    assert "1 个固定需求" in capsys.readouterr().out
