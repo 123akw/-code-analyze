@@ -44,6 +44,10 @@ def extract_json(text: str) -> dict:
     raise BackendError("bad_output", "AI 的回答里没有找到结果")
 
 
+# 命令行工具说「登录失效」时的几种说法（都按小写比）
+LOGIN_MARKS = ("sign in again", "401 unauthorized", "not logged in", "please run /login", "invalid api key")
+
+
 def run_cli(argv: list[str], *, stdin: str, cwd: Path, timeout_s: int, name: str) -> str:
     """跑一个本机命令行，返回它的标准输出。超时就连同它起的子进程一起结束。"""
     if shutil.which(argv[0]) is None:
@@ -63,6 +67,8 @@ def run_cli(argv: list[str], *, stdin: str, cwd: Path, timeout_s: int, name: str
         raise
     if proc.returncode != 0:
         tail = err.decode("utf-8", errors="replace").strip()[-400:]
+        if any(mark in tail.lower() for mark in LOGIN_MARKS):
+            raise BackendError("failed", f"{name} 的登录失效了，请在终端里重新登录 {name} 后再试。原话：{tail}")
         raise BackendError("failed", f"{name} 运行失败（退出码 {proc.returncode}）：{tail or '没有给出原因'}")
     return out.decode("utf-8", errors="replace")
 

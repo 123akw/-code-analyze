@@ -20,7 +20,9 @@ class ClaudeCodeBackend:
 
     def build_argv(self, schema: dict) -> list[str]:
         argv = [self.binary, "-p", "--output-format", "json", "--json-schema", json.dumps(schema, ensure_ascii=False),
-                "--tools", *READ_ONLY_TOOLS, "--strict-mcp-config", "--no-session-persistence"]
+                "--tools", *READ_ONLY_TOOLS, "--strict-mcp-config", "--no-session-persistence",
+                # 不带使用者自己的设置、插件、钩子和技能：结果不受各人配置影响，也更省
+                "--restricted", "--disable-slash-commands"]
         if self.model:
             argv += ["--model", self.model]
         return argv

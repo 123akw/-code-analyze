@@ -4,6 +4,9 @@ import json
 import time
 from pathlib import Path
 
+import pytest
+
+from code_analyze.backend import BackendError
 from code_analyze.backend.codex import CodexBackend
 
 from conftest import kind_of, script
@@ -71,3 +74,22 @@ def test_temp_files_are_not_left_in_project(tmp_path):
     assert snapshot(proj) == before
     used = Path((tmp_path / "elsewhere" / "where.txt").read_text().strip())
     assert not used.exists() and proj.resolve() not in used.resolve().parents
+
+
+def test_expired_login_is_said_in_plain_words(tmp_path):
+    # 实测（2026-12-19，codex-cli 0.142.4）：登录失效时退出码 1，标准错误里是下面这两句英文
+    fake = script(tmp_path, 'echo "failed to connect to websocket: HTTP error: 401 Unauthorized" >&2\n'
+                            'echo "ERROR: Your access token could not be refreshed because your refresh token was revoked. '
+                            'Please log out and sign in again." >&2\nexit 1', "expired")
+    with pytest.raises(BackendError) as e:
+        CodexBackend(binary=fake).analyze(prompt="x", schema={}, cwd=tmp_path, timeout_s=5)
+    assert e.value.kind == "failed"
+    assert "登录失效" in str(e.value) and "重新登录" in str(e.value)
+    assert "sign in again" in str(e.value)          # 原话留着，方便对照
+
+
+def test_other_failures_do_not_mention_login(tmp_path):
+    fake = script(tmp_path, 'echo "model overloaded" >&2\nexit 1', "busy")
+    with pytest.raises(BackendError) as e:
+        CodexBackend(binary=fake).analyze(prompt="x", schema={}, cwd=tmp_path, timeout_s=5)
+    assert "登录" not in str(e.value)

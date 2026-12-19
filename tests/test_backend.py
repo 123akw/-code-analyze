@@ -7,6 +7,7 @@ import pytest
 
 from code_analyze.backend import BackendError, extract_json
 from code_analyze.backend.claude_code import ClaudeCodeBackend
+from code_analyze.validate import FINDINGS_SCHEMA
 
 from conftest import kind_of, script
 
@@ -19,6 +20,8 @@ def test_argv_is_read_only():
     assert sorted(tools) == ["Glob", "Grep", "Read"]
     assert not {"Bash", "Edit", "Write"} & set(argv)
     assert "--no-session-persistence" in argv and "--strict-mcp-config" in argv
+    # 实测（2026-12-19，Claude Code 2.1.348）：这两个参数让使用者自己的设置、插件、钩子和技能不参与，订阅登录照常可用
+    assert "--restricted" in argv and "--disable-slash-commands" in argv
     assert argv[argv.index("--output-format") + 1] == "json" and "-p" in argv
     assert argv[argv.index("--json-schema") + 1] == '{"type": "object"}'
 
@@ -70,7 +73,8 @@ def test_prompt_goes_through_stdin_and_runs_in_cwd(tmp_path):
 
 def test_parse_real_envelope():
     out = ClaudeCodeBackend.parse_envelope((FIXTURES / "claude_envelope.json").read_text())
-    assert out == {"findings": []}
+    assert [f["item"] for f in out["findings"]] == ["G1"] and out["findings"][0]["line"] == 5
+    assert set(out["findings"][0]) == set(FINDINGS_SCHEMA["properties"]["findings"]["items"]["required"])
 
 
 def test_parse_envelope_falls_back_to_result_text_and_reports_errors():
