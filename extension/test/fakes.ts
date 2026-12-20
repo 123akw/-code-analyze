@@ -99,6 +99,10 @@ export class FakeHost implements Host {
   async askReason() { return this.reason }
   liveLine(fingerprint: string, line: number) { return this.live[fingerprint] ?? line }
   unsaved(file: string) { return this.unsavedFiles.has(file) }
+  aboutNow: { version: string; update?: string; installed?: string } | undefined = undefined
+  about() { return this.aboutNow }
+  update() { this.calls.push(['update']) }
+  restart() { this.calls.push(['restart']) }
 }
 
 /** 往结果里加两条 web/server.py 的发现，当作深查查出来的。 */

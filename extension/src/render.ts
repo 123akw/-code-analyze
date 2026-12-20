@@ -93,7 +93,12 @@ function results(m: SidebarModel): string {
 }
 
 export function renderSidebar(m: SidebarModel): string {
-  const top = m.canScan ? `<div class="top"><button class="sub" data-action="scan">重新体检</button></div>` : ''
+  const a = m.about
+  const ver = !a ? ''
+    : `<span class="ver">版本 ${esc(a.version)}</span>`
+      + (a.installed ? `<button class="sub" data-action="restart">重新加载，换成 ${esc(a.installed)}</button>`
+        : a.update ? `<button class="sub" data-action="update">更新到 ${esc(a.update)}</button>` : '')
+  const top = m.canScan || a ? `<div class="top">${ver}${m.canScan ? '<button class="sub" data-action="scan">重新体检</button>' : ''}</div>` : ''
   const note = m.note
     ? `<div class="note">${p(m.note.text)}<button class="sub" data-action="${esc(m.note.action)}">${esc(m.note.button)}</button></div>`
     : ''

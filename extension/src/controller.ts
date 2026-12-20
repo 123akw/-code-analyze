@@ -1,7 +1,7 @@
 // 侧边栏的全部行为：收到一个动作，调引擎，改界面状态，重新画。不碰 VS Code，宿主从外面给。
 import { renderSidebar } from './render'
 import { EngineMissing, PythonMissing, ReportUnreadable, type DeepEvent, type Doctor, type Estimate, type Finding, type Report } from './types'
-import { buildSidebar, type UiState } from './viewModel'
+import { buildSidebar, type About, type UiState } from './viewModel'
 
 /** 把 VS Code 相关的事隔在外面，测试里用假的。 */
 export interface Host {
@@ -18,6 +18,12 @@ export interface Host {
   liveLine(fingerprint: string, line: number): number
   /** 这个文件在编辑器里有没有没保存的改动。 */
   unsaved(file: string): boolean
+  /** 现在是哪一版、有没有新版。 */
+  about(): About | undefined
+  /** 下载并安装新版。 */
+  update(): void
+  /** 重新加载窗口，让装好的新版生效。 */
+  restart(): void
 }
 
 export interface EngineLike {
@@ -58,6 +64,9 @@ export class Controller {
     undoIgnore: () => this.undoIgnore(),
     unignore: arg => this.unignore(arg),
     recheck: () => this.start(),
+    update: () => this.host.update(),
+    restart: () => this.host.restart(),
+    refresh: () => this.render(),
     openSettings: () => this.host.openSettings(),
     chooseAI: () => this.chooseAI(),
   }
@@ -85,7 +94,7 @@ export class Controller {
   }
 
   protected render(): void {
-    this.host.post(renderSidebar(buildSidebar(this.report, this.ui)))
+    this.host.post(renderSidebar(buildSidebar(this.report, this.ui, this.host.about())))
   }
 
   protected setReport(report: Report | null): void {

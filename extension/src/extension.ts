@@ -1,5 +1,5 @@
 // 扩展入口：把控制器接到 VS Code 上。这里只做接线，行为都在 controller.ts。
-import { readFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import * as vscode from 'vscode'
@@ -9,9 +9,11 @@ import { findingsAt, toDiagnostics } from './editorLink'
 import { LiveLines } from './liveLines'
 import { Engine } from './engine'
 import { bundledLaunch, candidates, findPython, probeVersion } from './python'
+import { NotFound, httpsGet, redirectOf } from './net'
 import { hoverMarkdown } from './render'
 import { SidebarView } from './sidebarView'
 import type { DeepEvent, Doctor, Finding, Launch } from './types'
+import { RELEASE_PAGE, Updater } from './update'
 
 /** 第一次用到时才去找 Python、起引擎；设置改了或点了「重新检测」就重新找。 */
 class LazyEngine implements EngineLike {
@@ -118,6 +120,45 @@ export function activate(context: vscode.ExtensionContext): void {
   const folder = vscode.workspace.workspaceFolders?.[0]
   let controller: Controller | undefined
   let started = false
+
+  // 自己查新版。只去 GitHub 的版本页，不带项目里的任何东西；有新版先问，点了才装
+  const version = String((context.extension.packageJSON as { version?: unknown }).version ?? '')
+  const updater = new Updater({
+    current: version,
+    enabled: () => vscode.workspace.getConfiguration('codeAnalyze').get<boolean>('checkUpdates', true),
+    now: () => Date.now(),
+    get: key => context.globalState.get(`update.${key}`),
+    set: async (key, value) => { await context.globalState.update(`update.${key}`, value) },
+    latestLocation: () => redirectOf(RELEASE_PAGE, 15_000),
+    fetchText: async url => {
+      try {
+        return Buffer.from(await httpsGet(url, { maxBytes: 4096, timeoutMs: 15_000 })).toString('utf8')
+      } catch (e) {
+        if (e instanceof NotFound) return undefined
+        throw e
+      }
+    },
+    download: (url, maxBytes) => Promise.resolve(vscode.window.withProgress(
+      { location: vscode.ProgressLocation.Notification, title: '代码体检：正在下载新版' },
+      () => httpsGet(url, { maxBytes, timeoutMs: 120_000 }))),
+    save: async (bytes, name) => {
+      const dir = context.globalStorageUri.fsPath
+      await mkdir(dir, { recursive: true })
+      for (const old of await readdir(dir)) {          // 只留最新这一份安装包
+        if (/^code-analyze-.*\.vsix$/.test(old)) await rm(path.join(dir, old), { force: true })
+      }
+      const file = path.join(dir, name)
+      await writeFile(file, bytes)
+      return file
+    },
+    install: async file => { await vscode.commands.executeCommand('workbench.extensions.installExtension', vscode.Uri.file(file)) },
+    restart: async () => { await vscode.commands.executeCommand('workbench.action.reloadWindow') },
+    ask: async (msg, ...buttons) => vscode.window.showInformationMessage(msg, ...buttons),
+    openPage: () => { void vscode.env.openExternal(vscode.Uri.parse(RELEASE_PAGE)) },
+    changed: () => { if (started) void controller?.handle('refresh') },
+  })
+  context.subscriptions.push(vscode.commands.registerCommand('codeAnalyze.checkUpdate', () => updater.check(true)))
+  void updater.check().catch(() => undefined)
 
   const view = new SidebarView(
     context.extensionUri,
@@ -270,6 +311,9 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     liveLine: (fingerprint, line) => live.lineOf(fingerprint, line),
     unsaved: file => openDoc(file)?.isDirty ?? false,
+    about: () => ({ version, update: updater.available, installed: updater.installed }),
+    update: () => { void updater.apply() },
+    restart: () => { void updater.restart() },
   }
 
   controller = new Controller(engine, host)

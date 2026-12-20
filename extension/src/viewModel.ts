@@ -33,9 +33,13 @@ export interface Screen { title?: string; tone?: Tone; lines: string[]; dim?: st
 /** 压在结果上方的一块：深查前确认、深查中、深查用不了、深查中断。 */
 export interface Panel { border: 'accent' | 'line' | 'warn' | 'err'; title: string; lines: string[]; warn?: string; dim?: string; bar?: number | 'busy'; buttons: Btn[] }
 
+/** 现在跑的是哪一版；update：查到的新版；installed：已经装好、重启后生效的版本。 */
+export interface About { version: string; update?: string; installed?: string }
+
 export interface SidebarModel {
   view: View
   canScan: boolean
+  about?: About
   screen?: Screen
   panel?: Panel
   note?: { text: string; button: string; action: string }
@@ -225,7 +229,7 @@ export function sortFindings(findings: Finding[]): Finding[] {
   return [...findings].sort((a, b) => SEV_ORDER[a.severity] - SEV_ORDER[b.severity] || a.file.localeCompare(b.file) || a.line - b.line)
 }
 
-export function buildSidebar(report: Report | null, ui: UiState): SidebarModel {
+export function buildSidebar(report: Report | null, ui: UiState, about?: About): SidebarModel {
   const hasResults = report !== null && RESULT_VIEWS.includes(ui.view)
   // 「已忽略」和「体检范围」平时收着，点了才展开；别的几栏平时开着
   const open = { first: !ui.collapsed.first, hot: !ui.collapsed.hot, find: !ui.collapsed.find, gap: !ui.collapsed.gap, ign: ui.collapsed.ign === false, scope: ui.collapsed.scope === false }
@@ -234,7 +238,7 @@ export function buildSidebar(report: Report | null, ui: UiState): SidebarModel {
     recorded: file => !!report?.files.find(f => f.path === file)?.deep,
   }
   const base: SidebarModel = {
-    view: ui.view, canScan: hasResults, hasResults, open,
+    view: ui.view, canScan: hasResults, hasResults, open, about,
     screen: report === null && ui.view === 'result' ? screenOf({ ...ui, view: 'empty' }) : screenOf(ui),
     panel: panelOf(ui, facts),
     total: null, cover: '0%', scores: [], first: [], hot: [], findings: [], findSummary: '', gaps: [], ignored: [], scope: null,

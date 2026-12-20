@@ -32,19 +32,35 @@ Python 装在不常见的位置时，在设置里填 `codeAnalyze.pythonPath`。
 
 ## 更新
 
-VS Code 不会自动更新用安装包装的扩展，要自己装一次新的：**把上面的三步原样再做一遍**，新版会直接盖掉旧版，不用先卸载。体检结果、忽略记录、选过的 AI 和密钥都留着。
+**0.1.3 起，扩展自己会查新版。** 每天最多查一次；有新版时右下角弹一条「代码体检有新版」，侧边栏顶上也会出现「更新到 x.y.z」按钮。点一下，它自己下载、核对、安装，装好后再点「重新加载窗口」就换成新版。体检结果、忽略记录、选过的 AI 和密钥都留着。
 
-- 现在装的是哪一版：扩展面板里点「代码体检」，名字旁边有版本号。
-- 最新是哪一版、每一版改了什么：<https://github.com/123akw/-code-analyze/releases>
-- 更新后侧边栏里的结果如果是旧版本体检出来的，点一次「重新体检」。
+- 提示过几秒会自己收进右下角的小铃铛；侧边栏上的按钮一直在，从那里点也一样。
+- 先问再装：不点就不会下载，也不会安装。「这一版不再提醒」只对那一版有效。
+- 想马上查：命令面板里运行「代码体检：检查更新」。
+- 现在是哪一版：侧边栏顶上写着「版本 x.y.z」。
+- 查新版只访问 GitHub 上本仓库的版本页，不发送项目里的任何内容。不想让它联网，把设置 `codeAnalyze.checkUpdates` 关掉。
+- 重新加载窗口时没保存的改动会留着；正在跑的深查会停，查完的部分在缓存里。
+- 自动更新不成功时（比如连不上 GitHub），提示里有「打开下载页」，照上面「安装」的三步手动装一次。
+- 0.1.2 和更早的版本没有这个功能，要先照「安装」的三步手动装一次 0.1.3 或更新的版本。
 
-## 自己打安装包
+每一版改了什么：<https://github.com/123akw/-code-analyze/releases>
+
+## 自己打安装包、发新版
 
 ```bash
 cd extension
 npm install
 npm run package        # 产出 extension/code-analyze-<版本号>.vsix
 ```
+
+发新版（同事那边会收到更新提示）：先改 `extension/package.json` 里的 `version`，打包，然后
+
+```bash
+npm run release-files  # 产出 release/code-analyze.vsix 和 release/code-analyze.vsix.sha256
+gh release create v<版本号> release/code-analyze.vsix release/code-analyze.vsix.sha256 --title "代码体检 <版本号>" --notes "这一版改了什么"
+```
+
+两个文件都要挂上，名字不能改：扩展按这两个名字去取，校验文件对不上或者没有就不装。版本标签必须是 `v` 加三段数字。
 
 ## 第一次用
 
@@ -144,7 +160,7 @@ code-analyze install-skill --project   # 装进这个项目，同事拉代码后
 | `guard_helpers` | 空 | 这个项目里做防护的函数名（重试、熔断、防重复） |
 | `health` | 内置阈值 | 健康分各项的阈值和扣分 |
 
-VS Code 设置：`codeAnalyze.pythonPath`、`codeAnalyze.enginePath`、`codeAnalyze.ai`、`codeAnalyze.claudeCode.model`、`codeAnalyze.codex.model`、`codeAnalyze.api.baseUrl`、`codeAnalyze.api.model`。
+VS Code 设置：`codeAnalyze.checkUpdates`、`codeAnalyze.pythonPath`、`codeAnalyze.enginePath`、`codeAnalyze.ai`、`codeAnalyze.claudeCode.model`、`codeAnalyze.codex.model`、`codeAnalyze.api.baseUrl`、`codeAnalyze.api.model`。
 
 ## 验证做到哪了
 
@@ -166,6 +182,7 @@ VS Code 设置：`codeAnalyze.pythonPath`、`codeAnalyze.enginePath`、`codeAnal
 
 - 深查的准确度只对 Claude Code 验证过。Codex 只验证过能跑通、写不了文件。自配接口没有对着真实的接口跑过，只有自动化测试。
 - 被检查的项目自己带的 Claude Code、Codex 配置（项目里的 `.claude/`、`.codex/`、`CLAUDE.md`、`AGENTS.md`）会不会影响只读，各只实测过 1 次，没有被影响。查不信任的仓库前仍请留意。
+- 自动更新只在 macOS 的本机窗口里试过；远程开发（SSH、WSL、容器）的窗口里没试过，不成功就手动装。
 - 只支持 VS Code，Cursor 等其他编辑器没有测。扩展还没有在 Windows 上跑过。
 - HTML、CSS、Shell 脚本等引擎不认得的类型，体检和深查都不看；侧边栏「体检范围」里会列出来。
 - 没有「一键深查整个项目」，要一个文件或一个目录地点。
