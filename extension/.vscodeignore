@@ -11,3 +11,4 @@ package-lock.json
 *.vsix
 **/*.map
 **/__pycache__/**
+release/**
