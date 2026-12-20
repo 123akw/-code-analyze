@@ -103,6 +103,7 @@ export class FakeHost implements Host {
   about() { return this.aboutNow }
   update() { this.calls.push(['update']) }
   restart() { this.calls.push(['restart']) }
+  checkUpdate() { this.calls.push(['checkUpdate']) }
 }
 
 /** 往结果里加两条 web/server.py 的发现，当作深查查出来的。 */

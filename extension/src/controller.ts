@@ -24,6 +24,8 @@ export interface Host {
   update(): void
   /** 重新加载窗口，让装好的新版生效。 */
   restart(): void
+  /** 现在就查一次有没有新版，查到查不到都回话。 */
+  checkUpdate(): void
 }
 
 export interface EngineLike {
@@ -65,6 +67,7 @@ export class Controller {
     unignore: arg => this.unignore(arg),
     recheck: () => this.start(),
     update: () => this.host.update(),
+    checkUpdate: () => this.host.checkUpdate(),
     restart: () => this.host.restart(),
     refresh: () => this.render(),
     openSettings: () => this.host.openSettings(),

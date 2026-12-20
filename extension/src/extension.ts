@@ -13,7 +13,7 @@ import { NotFound, httpsGet, redirectOf } from './net'
 import { hoverMarkdown } from './render'
 import { SidebarView } from './sidebarView'
 import type { DeepEvent, Doctor, Finding, Launch } from './types'
-import { RELEASE_PAGE, Updater } from './update'
+import { HOUR, RELEASE_PAGE, Updater } from './update'
 
 /** 第一次用到时才去找 Python、起引擎；设置改了或点了「重新检测」就重新找。 */
 class LazyEngine implements EngineLike {
@@ -159,6 +159,9 @@ export function activate(context: vscode.ExtensionContext): void {
   })
   context.subscriptions.push(vscode.commands.registerCommand('codeAnalyze.checkUpdate', () => updater.check(true)))
   void updater.check().catch(() => undefined)
+  // 窗口一直开着不关的人也要能收到：每小时看一眼，check 自己会挡掉一小时内的重复
+  const hourly = setInterval(() => { void updater.check().catch(() => undefined) }, HOUR)
+  context.subscriptions.push({ dispose: () => clearInterval(hourly) })
 
   const view = new SidebarView(
     context.extensionUri,
@@ -314,6 +317,7 @@ export function activate(context: vscode.ExtensionContext): void {
     about: () => ({ version, update: updater.available, installed: updater.installed }),
     update: () => { void updater.apply() },
     restart: () => { void updater.restart() },
+    checkUpdate: () => { void updater.check(true) },
   }
 
   controller = new Controller(engine, host)

@@ -8,7 +8,8 @@ const TAG_PAGE = `https://github.com/${REPO}/releases/tag/`
 const DOWNLOAD = `https://github.com/${REPO}/releases/download/`
 const ASSET = 'code-analyze.vsix'
 const MAX_BYTES = 50_000_000
-export const DAY = 24 * 60 * 60 * 1000
+export const HOUR = 60 * 60 * 1000
+export const DAY = 24 * HOUR
 
 const BTN_UPDATE = '更新'
 const BTN_SKIP = '这一版不再提醒'
@@ -45,7 +46,7 @@ export interface UpdateDeps {
   /** 设置里有没有开着自动查新版。 */
   enabled(): boolean
   now(): number
-  /** 跨窗口、跨重启记住的几样东西：checkedAt、found、skip、installed。 */
+  /** 跨窗口、跨重启记住的几样东西：checkedAt、found、skip、installed、told、toldAt。 */
   get(key: string): unknown
   set(key: string, value: unknown): Promise<void>
   /** 版本页会跳到哪个地址。 */
@@ -101,7 +102,7 @@ export class Updater {
     return got
   }
 
-  /** 查一次有没有新版。manual：人自己点的，不管一天一次的限制、开关和「不再提醒」，查不到也要回话。 */
+  /** 查一次有没有新版。manual：人自己点的，不管一小时一次的限制、开关和「不再提醒」，查不到也要回话。 */
   async check(manual = false): Promise<void> {
     this.recall()
     if (this.installed) {
@@ -111,7 +112,7 @@ export class Updater {
     if (!manual) {
       if (!this.d.enabled()) return
       const last = this.d.get('checkedAt')
-      if (typeof last === 'number' && this.d.now() - last < DAY) return
+      if (typeof last === 'number' && this.d.now() - last < HOUR) return
     }
     let got: Latest
     try {
@@ -127,7 +128,14 @@ export class Updater {
       return
     }
     await this.note(got.version)
-    if (!manual && this.d.get('skip') === got.version) return
+    if (!manual) {
+      if (this.d.get('skip') === got.version) return
+      // 同一版一天只弹一次，免得每小时烦人一回；侧边栏上的「更新到」按钮一直在
+      const toldAt = this.d.get('toldAt')
+      if (this.d.get('told') === got.version && typeof toldAt === 'number' && this.d.now() - toldAt < DAY) return
+    }
+    await this.d.set('told', got.version)
+    await this.d.set('toldAt', this.d.now())
     const answer = await this.d.ask(`代码体检有新版 ${got.version}（现在是 ${this.d.current}）。`, BTN_UPDATE, BTN_SKIP)
     if (answer === BTN_UPDATE) await this.apply()
     else if (answer === BTN_SKIP) await this.d.set('skip', got.version)

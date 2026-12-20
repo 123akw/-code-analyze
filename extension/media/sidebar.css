@@ -19,7 +19,10 @@ button:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-off
 .tone-dim { color: var(--vscode-descriptionForeground); }
 
 .top { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 8px; padding: 8px 12px 0 16px; }
-.ver { margin-right: auto; color: var(--vscode-descriptionForeground); font-size: 12px; white-space: nowrap; }
+.ver { color: var(--vscode-descriptionForeground); font-size: 12px; white-space: nowrap; }
+.ver + * { margin-right: auto; }
+.quiet { flex: none; font-size: 12px; color: var(--vscode-textLink-foreground); }
+.quiet:hover { text-decoration: underline; }
 .screen { padding: 12px 16px 16px; display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
 .screen .bar { align-self: stretch; }
 .detail { margin: 0; align-self: stretch; padding: 6px 8px; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--vscode-editor-font-family, monospace); font-size: 12px; color: var(--vscode-descriptionForeground); background: var(--vscode-textCodeBlock-background); }

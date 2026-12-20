@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { Controller } from '../src/controller'
 import { NetDown, allowedUrl, retrying } from '../src/net'
 import { renderSidebar } from '../src/render'
-import { DAY, RELEASE_PAGE, Updater, isNewer, readLatest, type UpdateDeps } from '../src/update'
+import { DAY, HOUR, RELEASE_PAGE, Updater, isNewer, readLatest, type UpdateDeps } from '../src/update'
 import { buildSidebar } from '../src/viewModel'
 import { FakeEngine, FakeHost } from './fakes'
 import { clone, mock } from './helpers'
@@ -150,22 +150,43 @@ describe('自动查新版', () => {
     expect(d.asked).toEqual([]); expect(u.available).toBeUndefined()
   })
 
-  it('at most once a day', async () => {
+  it('at most once an hour', async () => {
     const d = new Fake(); d.location = TAG('0.1.2'); const u = new Updater(d)
     await u.check(); await u.check()
     expect(d.fetched).toHaveLength(1)
-    d.time += DAY + 1
+    d.time += HOUR + 1
     await u.check()
     expect(d.fetched).toHaveLength(2)
   })
 
-  it('within the day it still remembers there is a newer one, without asking the network or the person again', async () => {
+  it('a release that came out after this morning\'s check is found the same day', async () => {
+    const d = new Fake(); d.location = TAG('0.1.2'); const u = new Updater(d)
+    await u.check()
+    expect(d.asked).toEqual([])
+    d.location = TAG('0.1.3'); d.time += 3 * HOUR      // 早上查过以后才发的新版
+    await new Updater(d).check()                       // 下午重开了窗口
+    expect(d.asked).toEqual([['代码体检有新版 0.1.3（现在是 0.1.2）。', '更新', '这一版不再提醒']])
+  })
+
+  it('within the hour it still remembers there is a newer one, without asking the network or the person again', async () => {
     const d = new Fake(); const first = new Updater(d)
     await first.check()
     const second = new Updater(d)                      // 换了个窗口，或者重启了
     await second.check()
     expect(d.fetched).toHaveLength(1); expect(d.asked).toHaveLength(1)
     expect(second.available).toBe('0.1.3')
+  })
+
+  it('a version it already told you about is not announced again until the next day', async () => {
+    const d = new Fake(); const u = new Updater(d)
+    await u.check()                                    // 弹了一次，没点就关掉了
+    d.time += 2 * HOUR
+    await u.check()
+    expect(d.fetched).toHaveLength(2); expect(d.asked).toHaveLength(1)
+    expect(u.available).toBe('0.1.3')                  // 侧边栏上的按钮一直在
+    d.time += DAY
+    await u.check()
+    expect(d.asked).toHaveLength(2)
   })
 
   it('这一版不再提醒: stays quiet for that version, speaks up for the next', async () => {
@@ -320,6 +341,18 @@ describe('侧边栏上看得到版本号', () => {
     const page = renderSidebar(buildSidebar(clone(mock), ui, { version: '0.1.2' }))
     expect(page).toContain('版本 0.1.2')
     expect(page).not.toContain('data-action="update"')
+  })
+  it('nothing pending: a button to check right now, without going through the command palette', () => {
+    const page = renderSidebar(buildSidebar(clone(mock), ui, { version: '0.1.2' }))
+    expect(page).toContain('<button class="quiet" data-action="checkUpdate">检查更新</button>')
+    for (const about of [{ version: '0.1.2', update: '0.1.3' }, { version: '0.1.2', installed: '0.1.3' }])
+      expect(renderSidebar(buildSidebar(clone(mock), ui, about))).not.toContain('data-action="checkUpdate"')
+  })
+  it('the check button reaches the host', async () => {
+    const host = new FakeHost(); host.aboutNow = { version: '0.1.2' }
+    const c = new Controller(new FakeEngine({ report: clone(mock) }), host); await c.init()
+    await c.handle('checkUpdate')
+    expect(host.calls).toEqual([['checkUpdate']])
   })
   it('shows it before the first scan too', () => {
     expect(renderSidebar(buildSidebar(null, { view: 'empty', collapsed: {} }, { version: '0.1.2' }))).toContain('版本 0.1.2')
