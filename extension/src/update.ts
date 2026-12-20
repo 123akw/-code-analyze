@@ -137,31 +137,41 @@ export class Updater {
   async apply(): Promise<void> {
     if (this.busy) return
     this.busy = true
+    // 干完活就放开，再去弹提示：提示挂着没人点的时候，不能把下一次点击也挡住
+    let then: () => Promise<void>
     try {
-      const got = await this.latest()
-      if (!isNewer(got.version, this.d.current)) {
-        await this.note(undefined)
-        await this.d.ask(`代码体检已经是最新版（${this.d.current}）。`)
-        return
-      }
-      // 校验值随安装包一起发布；没有就不装，不摸黑装
-      const sum = /^([0-9a-f]{64})(\s|$)/.exec((await this.d.fetchText(got.sumUrl) ?? '').trim().toLowerCase())?.[1]
-      if (!sum) throw new Error('这一版没有附校验文件')
-      const bytes = await this.d.download(got.url, MAX_BYTES)
-      if (createHash('sha256').update(bytes).digest('hex') !== sum) throw new Error('下载的安装包和发布的不一致')
-      if (bytes[0] !== 0x50 || bytes[1] !== 0x4b) throw new Error('下载到的不是安装包')
-      await this.d.install(await this.d.save(bytes, `code-analyze-${got.version}.vsix`))
-      this.installed = got.version
-      this.available = undefined
-      await this.d.set('installed', got.version)
-      await this.d.set('found', undefined)
-      this.d.changed()
-      await this.offerRestart(got.version)
+      then = await this.install()
     } catch (e) {
-      if (await this.d.ask(`自动更新没成功：${reason(e)}。可以手动下载安装。`, BTN_PAGE) === BTN_PAGE) this.d.openPage()
+      const why = reason(e)
+      then = async () => {
+        if (await this.d.ask(`自动更新没成功：${why}。可以手动下载安装。`, BTN_PAGE) === BTN_PAGE) this.d.openPage()
+      }
     } finally {
       this.busy = false
     }
+    await then()
+  }
+
+  /** 返回装完以后要说的话。 */
+  private async install(): Promise<() => Promise<void>> {
+    const got = await this.latest()
+    if (!isNewer(got.version, this.d.current)) {
+      await this.note(undefined)
+      return async () => { await this.d.ask(`代码体检已经是最新版（${this.d.current}）。`) }
+    }
+    // 校验值随安装包一起发布；没有就不装，不摸黑装
+    const sum = /^([0-9a-f]{64})(\s|$)/.exec((await this.d.fetchText(got.sumUrl) ?? '').trim().toLowerCase())?.[1]
+    if (!sum) throw new Error('这一版没有附校验文件')
+    const bytes = await this.d.download(got.url, MAX_BYTES)
+    if (createHash('sha256').update(bytes).digest('hex') !== sum) throw new Error('下载的安装包和发布的不一致')
+    if (bytes[0] !== 0x50 || bytes[1] !== 0x4b) throw new Error('下载到的不是安装包')
+    await this.d.install(await this.d.save(bytes, `code-analyze-${got.version}.vsix`))
+    this.installed = got.version
+    this.available = undefined
+    await this.d.set('installed', got.version)
+    await this.d.set('found', undefined)
+    this.d.changed()
+    return () => this.offerRestart(got.version)
   }
 
   private async offerRestart(version: string): Promise<void> {

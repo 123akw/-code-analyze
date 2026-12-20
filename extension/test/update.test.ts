@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import { Controller } from '../src/controller'
-import { allowedUrl } from '../src/net'
+import { NetDown, allowedUrl, retrying } from '../src/net'
 import { renderSidebar } from '../src/render'
 import { DAY, RELEASE_PAGE, Updater, isNewer, readLatest, type UpdateDeps } from '../src/update'
 import { buildSidebar } from '../src/viewModel'
@@ -92,6 +92,24 @@ describe('只去 GitHub 拿东西', () => {
     expect(allowedUrl('https://evilgithubusercontent.com/x')).toBe(false)
     expect(allowedUrl('file:///etc/passwd')).toBe(false)
     expect(allowedUrl('not a url')).toBe(false)
+  })
+})
+
+describe('连不上就再试几次', () => {
+  it('tries again when the connection fails, and gives the answer once it works', async () => {
+    let calls = 0
+    const got = await retrying(async () => { if (++calls < 3) throw new NetDown('连不上 github.com'); return 'ok' }, 3, 0)
+    expect(got).toBe('ok'); expect(calls).toBe(3)
+  })
+  it('gives up after the last try, with the last reason', async () => {
+    let calls = 0
+    await expect(retrying(async () => { calls++; throw new NetDown('连 github.com 超时') }, 3, 0)).rejects.toThrow('连 github.com 超时')
+    expect(calls).toBe(3)
+  })
+  it('does not repeat when the server answered, even if the answer is a refusal', async () => {
+    let calls = 0
+    await expect(retrying(async () => { calls++; throw new Error('github.com 回了 403') }, 3, 0)).rejects.toThrow('403')
+    expect(calls).toBe(1)
   })
 })
 
@@ -268,6 +286,23 @@ describe('下载下来的东西不对就不装', () => {
     await u.check()
     expect(d.installed).toEqual([])
     expect(d.asked[1]).toEqual(['代码体检已经是最新版（0.1.2）。'])
+  })
+
+  it('a failed try does not block the next click while its message is still on screen', async () => {
+    const d = new Fake(); const u = new Updater(d)
+    await u.check()
+    d.netDown = true
+    let dismiss = () => {}
+    d.ask = async (msg: string, ...buttons: string[]) => {
+      d.asked.push([msg, ...buttons])
+      return msg.includes('没成功') ? new Promise<undefined>(done => { dismiss = () => done(undefined) }) : undefined
+    }
+    const first = u.apply()
+    while (!d.asked.some(a => a[0].includes('没成功'))) await new Promise(r => setTimeout(r, 1))
+    d.netDown = false
+    await u.apply()                                    // 失败提示还挂着，再点一次
+    expect(d.installed).toEqual(['/store/code-analyze-0.1.3.vsix'])
+    dismiss(); await first
   })
 
   it('two clicks do not install twice', async () => {
