@@ -62,6 +62,8 @@ section { border-top: 1px solid var(--line); }
 .meta { color: var(--vscode-descriptionForeground); display: flex; gap: 2px 10px; flex-wrap: wrap; }
 .hot { display: flex; gap: 8px; padding: 6px 12px 6px 30px; align-items: center; justify-content: space-between; }
 .pad { padding: 4px 16px 10px 30px; }
+.scope { padding: 0 16px 10px 30px; display: flex; flex-direction: column; gap: 6px; }
+.scope li { overflow-wrap: anywhere; }
 .gaps { padding: 0 16px 10px 30px; display: flex; flex-direction: column; gap: 4px; }
 .gap { display: grid; grid-template-columns: 34px 40px minmax(0, 1fr); gap: 8px; }
 

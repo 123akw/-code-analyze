@@ -18,7 +18,7 @@ SCHEMA = 1
 
 
 def build_report(root: Path, cfg: Config, files: list[SourceFile], metrics: list[FileMetrics],
-                 state: dict[str, FileDeep], ignores: dict) -> dict:
+                 state: dict[str, FileDeep], ignores: dict, scope: dict | None = None) -> dict:
     items = {i.id: i for i in load_checklist()}
     by_path = {sf.path: sf for sf in files}
     commit = head_commit(root)
@@ -83,6 +83,8 @@ def build_report(root: Path, cfg: Config, files: list[SourceFile], metrics: list
         "ignored": sorted(ignored, key=lambda e: (e["file"], e["line"], e["fingerprint"])),
         "dropped": sum(fd.dropped for fd in deep.values()),
         "gaps": gaps,
+        # 扫了哪些、哪些没扫、为什么。没传就只说扫了几个
+        "scope": scope or {"seen": len(metrics), "scanned": len(metrics), "other": 0, "skipped": [], "dirs": []},
     }
 
 

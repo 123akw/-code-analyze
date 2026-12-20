@@ -1,5 +1,5 @@
 // 把引擎的结果和界面状态变成「侧边栏上要显示什么」。纯函数，不碰 VS Code。
-import type { Deduction, Estimate, Finding, Report, Severity } from './types'
+import type { Deduction, Estimate, Finding, Report, Scope, Severity, SkipReason } from './types'
 
 export type View = 'empty' | 'scanning' | 'result' | 'confirm' | 'deep' | 'nopython' | 'noengine' | 'noai' | 'broken' | 'unreadable'
 
@@ -25,6 +25,9 @@ export interface FindingRow { fp: string; sev: string; tone: Tone; title: string
 export interface HotRow { path: string; lines: string; churn: string | null; health: string; grade: string; tone: Tone; status: string; by: string; button: string; action: string; why: string[] }
 export interface GapRow { layer: string; count: number; names: string }
 export interface IgnoredItem { fp: string; title: string; where: string; reason: string }
+export interface ScopeGroup { text: string; paths: string[]; more: string }
+/** 体检扫了哪些、没扫哪些。aside 写在栏目标题上，收起时也看得到。 */
+export interface ScopeModel { aside: string; lines: string[]; groups: ScopeGroup[]; tail: string[] }
 /** 没有结果可看时占满整个侧边栏的说明。 */
 export interface Screen { title?: string; tone?: Tone; lines: string[]; dim?: string; detail?: string; busy?: boolean; buttons: Btn[] }
 /** 压在结果上方的一块：深查前确认、深查中、深查用不了、深查中断。 */
@@ -49,7 +52,8 @@ export interface SidebarModel {
   findNote?: string                 // AI 报了、但引用对不上代码而没采用的条数
   gaps: GapRow[]
   ignored: IgnoredItem[]
-  open: { first: boolean; hot: boolean; find: boolean; gap: boolean; ign: boolean }
+  scope: ScopeModel | null
+  open: { first: boolean; hot: boolean; find: boolean; gap: boolean; ign: boolean; scope: boolean }
 }
 
 const SEV_CN: Record<Severity, string> = { high: '高', medium: '中', low: '低' }
@@ -163,14 +167,68 @@ function noteOf(ui: UiState, facts: FileFacts): SidebarModel['note'] {
   }
 }
 
+const LANG_CN: Record<string, string> = {
+  python: 'Python', javascript: 'JavaScript', js: 'JavaScript', typescript: 'TypeScript', ts: 'TypeScript', tsx: 'TSX', jsx: 'JSX',
+  go: 'Go', java: 'Java', c: 'C', cpp: 'C/C++', csharp: 'C#', ruby: 'Ruby', php: 'PHP', rust: 'Rust', swift: 'Swift', kotlin: 'Kotlin',
+  vue: 'Vue', lua: 'Lua', scala: 'Scala', dart: 'Dart', objectivec: 'Objective-C', objc: 'Objective-C',
+}
+const kindsText = (kinds: { kind: string; count: number }[], max = 6): string =>
+  kinds.slice(0, max).map(k => `${k.kind} ${fmt(k.count)} 个`).join('、') + (kinds.length > max ? ' 等' : '')
+
+function skipText(reason: SkipReason, count: number, kinds: { kind: string; count: number }[]): string {
+  const n = fmt(count)
+  switch (reason) {
+    case 'unsupported': return `没扫 ${n} 个代码文件：${kindsText(kinds)}。这些类型还不支持，体检和深查都不看它们。`
+    case 'excluded': return `没扫 ${n} 个文件，被排除规则挡掉：${kindsText(kinds)}。规则在 .code-analyze/config.json 的 exclude 里，可以改。`
+    case 'large': return `没扫 ${n} 个文件，文件太大（缺省上限 1 MB）。`
+    case 'minified': return `没扫 ${n} 个文件，里面有超长的行，多半是压缩或生成出来的。`
+    case 'binary': return `没扫 ${n} 个文件，内容是二进制。`
+    case 'link': return `没扫 ${n} 个符号链接，不查它们指向的东西。`
+    default: return `没扫 ${n} 个文件，读不出来。`
+  }
+}
+
+/** 体检扫了哪些、没扫哪些。文件名来自被查的项目，显示时要转义（render 里做）。 */
+function scopeOf(report: Report): ScopeModel {
+  const sc: Scope | undefined = report.scope
+  if (!sc) {
+    return { aside: '重新体检后显示', groups: [], tail: [],
+      lines: ['这份结果是旧版本体检出来的，没记下扫了哪些文件。点上面的「重新体检」，这里会列出扫了哪些、没扫哪些。'] }
+  }
+  const files = report.files.length
+  const byLang = new Map<string, number>()
+  for (const f of report.files) byLang.set(f.language, (byLang.get(f.language) ?? 0) + 1)
+  const langs = [...byLang].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .map(([name, count]) => ({ kind: LANG_CN[name] ?? name, count }))
+  const deep = report.files.filter(f => f.deep).length
+  const left = sc.skipped.reduce((a, g) => a + g.count, 0)
+  const tail: string[] = []
+  if (sc.other > 0) tail.push(`另有 ${fmt(sc.other)} 个文件不是代码（图片、文档、数据、配置等），不在体检范围内。`)
+  if (sc.dirs.length) tail.push(`这里不是 git 仓库，这些目录整个没看：${sc.dirs.join('、')}。`)
+  return {
+    aside: `扫了 ${fmt(files)} 个文件${left ? `，没扫 ${fmt(left)} 个` : ''}`,
+    lines: [
+      `扫了 ${fmt(files)} 个文件，共 ${fmt(report.totals.lines)} 行${langs.length ? `：${kindsText(langs)}` : ''}。`,
+      deep === 0 ? '还没有深查过任何文件。体检只算健康分，不调 AI；「发现」和实现、防护、告警三项，要深查过的文件才有。'
+        : deep >= files ? `这 ${fmt(files)} 个文件都深查过。`
+        : `其中 ${fmt(deep)} 个深查过。另外 ${fmt(files - deep)} 个只算了健康分，AI 没看过，所以不会有发现。`,
+    ],
+    groups: sc.skipped.map(g => ({
+      text: skipText(g.reason, g.count, g.kinds), paths: g.paths,
+      more: g.count > g.paths.length ? `还有 ${fmt(g.count - g.paths.length)} 个没列出` : '',
+    })),
+    tail,
+  }
+}
+
 export function sortFindings(findings: Finding[]): Finding[] {
   return [...findings].sort((a, b) => SEV_ORDER[a.severity] - SEV_ORDER[b.severity] || a.file.localeCompare(b.file) || a.line - b.line)
 }
 
 export function buildSidebar(report: Report | null, ui: UiState): SidebarModel {
   const hasResults = report !== null && RESULT_VIEWS.includes(ui.view)
-  // 「已忽略」平时收着，点了才展开；别的几栏平时开着
-  const open = { first: !ui.collapsed.first, hot: !ui.collapsed.hot, find: !ui.collapsed.find, gap: !ui.collapsed.gap, ign: ui.collapsed.ign === false }
+  // 「已忽略」和「体检范围」平时收着，点了才展开；别的几栏平时开着
+  const open = { first: !ui.collapsed.first, hot: !ui.collapsed.hot, find: !ui.collapsed.find, gap: !ui.collapsed.gap, ign: ui.collapsed.ign === false, scope: ui.collapsed.scope === false }
   const facts: FileFacts = {
     kept: file => (report ? report.findings.filter(f => f.file === file).length : 0),
     recorded: file => !!report?.files.find(f => f.path === file)?.deep,
@@ -179,7 +237,7 @@ export function buildSidebar(report: Report | null, ui: UiState): SidebarModel {
     view: ui.view, canScan: hasResults, hasResults, open,
     screen: report === null && ui.view === 'result' ? screenOf({ ...ui, view: 'empty' }) : screenOf(ui),
     panel: panelOf(ui, facts),
-    total: null, cover: '0%', scores: [], first: [], hot: [], findings: [], findSummary: '', gaps: [], ignored: [],
+    total: null, cover: '0%', scores: [], first: [], hot: [], findings: [], findSummary: '', gaps: [], ignored: [], scope: null,
   }
   if (!hasResults || report === null) return base
 
@@ -234,6 +292,7 @@ export function buildSidebar(report: Report | null, ui: UiState): SidebarModel {
       : report.shallow ? '这是浅克隆，提交历史不全，没有算修改次数，热点只按代码有多乱来排。' : undefined,
     findNote: report.dropped > 0 ? `AI 另外报了 ${report.dropped} 条，引用的代码在文件里对不上，没有采用。` : undefined,
     gaps,
+    scope: scopeOf(report),
     ignored: (report.ignored ?? []).map(i => ({ fp: i.fingerprint, title: i.title, where: `${i.file}:${i.line}`, reason: i.reason })),
   }
 }

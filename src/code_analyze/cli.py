@@ -15,7 +15,7 @@ from code_analyze.backend.select import NAMES, NoBackend, detect, pick
 from code_analyze.chunks import estimate, make_chunks
 from code_analyze.config import ConfigError, load_config
 from code_analyze.deep import DeepStore, declarations_of, run_deep
-from code_analyze.files import TargetError, list_source_files, resolve_target
+from code_analyze.files import TargetError, resolve_target, survey
 from code_analyze.ignore import add_ignore, load_ignores, remove_ignore
 from code_analyze.knowledge import checklist_version, load_checklist
 from code_analyze.metrics import measure_file, measure_repo
@@ -36,9 +36,9 @@ def _say(text: str) -> None:
 
 
 def _rescan(root: Path, state_dir: Path, cfg) -> dict:
-    files = list_source_files(root, cfg)
+    files, scope = survey(root, cfg)
     metrics = measure_repo(root, files, cfg, state_dir / "cache" / "metrics.json")
-    report = build_report(root, cfg, files, metrics, DeepStore(state_dir).load_state(), load_ignores(state_dir))
+    report = build_report(root, cfg, files, metrics, DeepStore(state_dir).load_state(), load_ignores(state_dir), scope)
     write_report(state_dir, report)
     return report
 
@@ -56,6 +56,10 @@ def cmd_scan(args, root: Path, state_dir: Path, cfg) -> int:
     if not report["has_git"]:
         line += "这里没有 git 历史，所以没算「近期修改次数」。"
     _say(line)
+    left = next((g for g in report["scope"]["skipped"] if g["reason"] == "unsupported"), None)
+    if left:
+        kinds = "、".join(f"{k['kind']} {k['count']} 个" for k in left["kinds"][:4]) + ("等" if len(left["kinds"]) > 4 else "")
+        _say(f"没扫 {left['count']} 个代码文件（{kinds}），这些类型还不支持。")
     _say(f"结果写在 {state_dir / 'report.json'}")
     return OK
 

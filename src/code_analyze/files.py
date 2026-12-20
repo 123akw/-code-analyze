@@ -68,40 +68,56 @@ def _git_paths(root: Path) -> list[str] | None:
 NOT_OURS = frozenset({"node_modules", "site-packages", "__pycache__", "venv", "vendor", "target", "dist", "build"})
 
 
-def _walk_paths(root: Path) -> list[str]:
-    found = []
+def _walk_paths(root: Path) -> tuple[list[str], list[str]]:
+    """没有 git 时自己走一遍目录。返回（文件，整个跳过的目录）；点开头的目录不算在后者里。"""
+    found, left_out = [], []
     for base, dirs, names in os.walk(root):
-        dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d not in NOT_OURS
-                         and not os.path.exists(os.path.join(base, d, "pyvenv.cfg")))
+        keep = []
+        for d in sorted(dirs):
+            if d.startswith("."):
+                continue
+            if d in NOT_OURS or os.path.exists(os.path.join(base, d, "pyvenv.cfg")):
+                left_out.append(Path(base, d).relative_to(root).as_posix())
+            else:
+                keep.append(d)
+        dirs[:] = keep
         for name in names:
             found.append(Path(base, name).relative_to(root).as_posix())
-    return found
+    return found, sorted(left_out)
+
+
+def _all_paths(root: Path) -> tuple[list[str], list[str]]:
+    paths = _git_paths(root)
+    return (paths, []) if paths is not None else _walk_paths(root)
 
 
 def _candidates(root: Path, cfg: Config) -> list[str]:
     """能分析的源文件的相对路径：认得语言、没被排除。还没读内容。"""
-    paths = _git_paths(root)
-    if paths is None:
-        paths = _walk_paths(root)
+    paths, _ = _all_paths(root)
     excludes = [_glob_re(p) for p in cfg.exclude]
     keep = [p for p in paths if language_of(p) and not any(rx.match(p) for rx in excludes)]
     return sorted(set(keep))
 
 
-def _load(root: Path, rel: str, cfg: Config) -> SourceFile | None:
+def _load(root: Path, rel: str, cfg: Config) -> SourceFile | str:
+    """读一个源文件。读不成就返回原因：link / unreadable / large / binary / minified。"""
     p = root / rel
     try:
-        if p.is_symlink() or not p.is_file() or p.stat().st_size > cfg.max_file_bytes:
-            return None
+        if p.is_symlink():
+            return "link"
+        if not p.is_file():
+            return "unreadable"
+        if p.stat().st_size > cfg.max_file_bytes:
+            return "large"
         data = p.read_bytes()
     except OSError:
-        return None
+        return "unreadable"
     if b"\0" in data[:8192]:
-        return None
+        return "binary"
     text = data.decode("utf-8", errors="replace")
     lines = text.split("\n")
     if any(len(line) > cfg.max_line_chars for line in lines):
-        return None
+        return "minified"
     count = len(lines) - 1 if text.endswith("\n") or not text else len(lines)
     return SourceFile(path=rel, abs=p, language=language_of(rel) or "", lines=count, digest=hashlib.sha256(data).hexdigest())
 
@@ -110,10 +126,79 @@ def read_text(sf: SourceFile) -> str:
     return sf.abs.read_bytes().decode("utf-8", errors="replace")
 
 
-def list_source_files(root: Path, cfg: Config) -> list[SourceFile]:
+# 引擎认不出语言、但确实是人写的代码或脚本。体检不支持它们，要明说没扫，不能悄悄略过
+CODE_LIKE_EXT = frozenset({
+    ".html", ".htm", ".css", ".scss", ".sass", ".less", ".sh", ".bash", ".zsh", ".fish", ".ps1", ".bat", ".cmd",
+    ".svelte", ".astro", ".ejs", ".hbs", ".jinja", ".jinja2", ".j2", ".twig", ".erb", ".tf", ".proto", ".graphql", ".gql",
+})
+CODE_LIKE_NAME = frozenset({"Makefile", "Dockerfile", "Jenkinsfile"})
+SKIP_REASONS = ("unsupported", "excluded", "large", "minified", "binary", "link", "unreadable")
+PATHS_KEPT = 50          # 每种原因最多列这么多个文件名，个数照实算
+STATE_PREFIX = ".code-analyze/"
+
+
+def _kind(rel: str) -> str:
+    name = rel.rsplit("/", 1)[-1]
+    if name in CODE_LIKE_NAME:
+        return name
+    return os.path.splitext(name)[1].lower() or name
+
+
+def _code_like(rel: str) -> bool:
+    name = rel.rsplit("/", 1)[-1]
+    return name in CODE_LIKE_NAME or os.path.splitext(name)[1].lower() in CODE_LIKE_EXT
+
+
+def survey(root: Path, cfg: Config) -> tuple[list[SourceFile], dict]:
+    """项目里的每个文件过一遍：能分析的读出来，没扫的记下为什么。
+
+    返回（能分析的源文件，范围说明）。范围说明里：
+    seen 一共看到几个文件；scanned 扫了几个；other 几个不是代码（图片、文档、数据、配置）；
+    skipped 是没扫的代码文件，按原因分组；dirs 是没有 git 时整个跳过的目录。
+    """
     root = Path(root)
-    loaded = (_load(root, rel, cfg) for rel in _candidates(root, cfg))
-    return [sf for sf in loaded if sf is not None]
+    paths, dirs = _all_paths(root)
+    excludes = [(p, _glob_re(p)) for p in cfg.exclude]
+    files: list[SourceFile] = []
+    groups: dict[str, dict] = {}
+    seen = other = 0
+
+    def skip(reason: str, kind: str, rel: str) -> None:
+        g = groups.setdefault(reason, {"count": 0, "kinds": {}, "paths": []})
+        g["count"] += 1
+        g["kinds"][kind] = g["kinds"].get(kind, 0) + 1
+        if len(g["paths"]) < PATHS_KEPT:
+            g["paths"].append(rel)
+
+    for rel in sorted(set(paths)):
+        if rel.startswith(STATE_PREFIX):
+            continue
+        seen += 1
+        lang = language_of(rel)
+        if lang is None and not _code_like(rel):
+            other += 1
+            continue
+        rule = next((p for p, rx in excludes if rx.match(rel)), None)
+        if rule is not None:
+            skip("excluded", rule, rel)
+        elif lang is None:
+            skip("unsupported", _kind(rel), rel)
+        else:
+            got = _load(root, rel, cfg)
+            if isinstance(got, SourceFile):
+                files.append(got)
+            else:
+                skip(got, _kind(rel), rel)
+
+    skipped = [{"reason": r, "count": groups[r]["count"],
+                "kinds": [{"kind": k, "count": n} for k, n in sorted(groups[r]["kinds"].items(), key=lambda kv: (-kv[1], kv[0]))],
+                "paths": groups[r]["paths"]}
+               for r in SKIP_REASONS if r in groups]
+    return files, {"seen": seen, "scanned": len(files), "other": other, "skipped": skipped, "dirs": dirs[:PATHS_KEPT]}
+
+
+def list_source_files(root: Path, cfg: Config) -> list[SourceFile]:
+    return survey(root, cfg)[0]
 
 
 def resolve_target(root: Path, target: str, cfg: Config) -> list[SourceFile]:
@@ -134,7 +219,7 @@ def resolve_target(root: Path, target: str, cfg: Config) -> list[SourceFile]:
         picked = [c for c in _candidates(root, cfg) if c.startswith(prefix)]
     else:
         picked = [c for c in _candidates(root, cfg) if c == rel]
-    files = [sf for sf in (_load(root, c, cfg) for c in picked) if sf is not None]
+    files = [sf for sf in (_load(root, c, cfg) for c in picked) if isinstance(sf, SourceFile)]
     if not files:
         raise TargetError(f"{target} 里没有能分析的源文件")
     return files

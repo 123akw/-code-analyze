@@ -58,6 +58,16 @@ export interface FileRow {
   deep: FileDeep | null
 }
 
+export type SkipReason = 'unsupported' | 'excluded' | 'large' | 'minified' | 'binary' | 'link' | 'unreadable'
+/** 体检扫了哪些、哪些没扫。paths 最多列 50 个，count 是实数。 */
+export interface Scope {
+  seen: number
+  scanned: number
+  other: number                      // 不是代码的文件：图片、文档、数据、配置
+  skipped: { reason: SkipReason; count: number; kinds: { kind: string; count: number }[]; paths: string[] }[]
+  dirs: string[]                     // 没有 git 时整个没看的目录
+}
+
 export interface Report {
   schema: 1
   engine_version: string
@@ -75,6 +85,7 @@ export interface Report {
   ignored?: IgnoredRow[]
   dropped: number
   gaps: { layer: Layer; item: string; name: string; count: number }[]
+  scope?: Scope                      // 旧版本写的结果里没有
 }
 
 /** cwd：引擎在哪个目录里启动。绝不能是被检查的项目——Python 会把当前目录里的文件当模块加载。 */

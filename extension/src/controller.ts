@@ -31,8 +31,8 @@ export interface EngineLike {
   lastError: string
 }
 
-const SECTIONS = ['first', 'hot', 'find', 'gap', 'ign']
-const CLOSED_AT_FIRST = ['ign']          // 平时收着的栏
+const SECTIONS = ['scope', 'first', 'hot', 'find', 'gap', 'ign']
+const CLOSED_AT_FIRST = ['ign', 'scope']          // 平时收着的栏
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 
 export class Controller {

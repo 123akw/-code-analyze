@@ -4,7 +4,9 @@
 
 ## 安装
 
-在 VS Code 或 Cursor 里：扩展面板右上角「…」→「从 VSIX 安装」，选 `code-analyze-0.1.0.vsix`。
+下载最新的安装包：<https://github.com/123akw/-code-analyze/releases/latest/download/code-analyze.vsix>
+
+在 VS Code 里：扩展面板右上角「…」→「从 VSIX 安装…」，选下载的 `code-analyze.vsix`，然后重新加载窗口。更新时原样再做一遍，新版会盖掉旧版。
 分析引擎已经在安装包里，不用另外装。机器上要有 Python 3.9 或更新的版本。
 
 ## 怎么用

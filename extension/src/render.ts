@@ -56,6 +56,13 @@ function results(m: SidebarModel): string {
   const top = `<div class="summary">${head}<div class="scores">${scores}</div>`
     + `${p('健康分看代码有多乱，体检就有。另外三项只算深查过的文件；哪一项还有高危问题没处理，就不会高于 59 分。', 'dim')}</div>`
 
+  const sc = m.scope
+  const scope = sc
+    ? section('scope', m.open.scope, '体检范围', '', sc.aside, `<div class="scope">${sc.lines.map(l => p(l)).join('')}${sc.groups.map(g =>
+        `<div>${p(g.text)}${g.paths.length ? `<details class="why"><summary>看是哪些文件</summary><ul>${g.paths.map(f => `<li class="mono">${esc(f)}</li>`).join('')}`
+        + `${g.more ? `<li>${esc(g.more)}</li>` : ''}</ul></details>` : ''}</div>`).join('')}${sc.tail.map(l => p(l, 'dim')).join('')}</div>`)
+    : ''
+
   const first = m.first.length
     ? section('first', m.open.first, '客户会比你先发现的问题', 'tone-err', String(m.first.length), `<div>${m.first.map(findingRow).join('')}</div>`)
     : ''
@@ -82,7 +89,7 @@ function results(m: SidebarModel): string {
         `<div class="hot"><div class="col"><span>${esc(i.title)}</span><span class="meta"><span class="mono">${esc(i.where)}</span></span>`
         + `<span class="dim">原因：${esc(i.reason)}</span></div><button class="sub" data-action="unignore" data-arg="${esc(i.fp)}">恢复</button></div>`).join('')}</div>`)
     : ''
-  return `<div class="results">${top}${first}${hot}${find}${gap}${ign}</div>`
+  return `<div class="results">${top}${scope}${first}${hot}${find}${gap}${ign}</div>`
 }
 
 export function renderSidebar(m: SidebarModel): string {
