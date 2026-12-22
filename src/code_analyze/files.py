@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
 import stat
@@ -235,3 +236,10 @@ def split_lines(text: str) -> list[str]:
 
 def file_lines(sf: SourceFile) -> list[str]:
     return split_lines(read_text(sf))
+
+
+def write_json(path: Path, data: object, indent: int | None = 2) -> None:
+    """先写临时文件再改名，读的人不会看到写了一半的文件。"""
+    tmp = path.with_name(path.name + f".{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=indent, sort_keys=True) + "\n", encoding="utf-8")
+    os.replace(tmp, path)

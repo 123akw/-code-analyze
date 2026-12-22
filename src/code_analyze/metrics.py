@@ -10,7 +10,7 @@ from pathlib import Path
 import lizard
 
 from code_analyze.config import Config
-from code_analyze.files import SourceFile, read_text
+from code_analyze.files import SourceFile, read_text, write_json
 from code_analyze.gitio import git_output
 
 _CACHE_VERSION = 1
@@ -133,7 +133,7 @@ def measure_repo(root: Path, files: list[SourceFile], cfg: Config, cache_file: P
         fresh[key] = [[f.name, f.start, f.end, f.ccn, f.nloc, f.nesting] for f in funcs]
     if cache_file is not None:
         cache_file.parent.mkdir(parents=True, exist_ok=True)
-        cache_file.write_text(json.dumps({"version": _CACHE_VERSION, "funcs": fresh}, ensure_ascii=False), encoding="utf-8")
+        write_json(cache_file, {"version": _CACHE_VERSION, "funcs": fresh}, indent=None)
     dups = duplicate_ratios(files)
     churn = churn_counts(root, cfg.churn_days)
     out = []

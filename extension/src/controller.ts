@@ -12,7 +12,7 @@ export interface Host {
   info(msg: string): void
   openSettings(): void
   chooseAI(): Promise<void>
-  aiLabel(): Promise<{ label: string | undefined; sendsTo: string | undefined }>
+  aiLabel(doctor: Doctor): Promise<{ label: string | undefined; sendsTo: string | undefined }>
   askReason(): Promise<string | undefined>
   /** 这条发现现在在第几行（人改过代码以后，行号和结果里记的不一样）。 */
   liveLine(fingerprint: string, line: number): number
@@ -175,7 +175,7 @@ export class Controller {
         this.ui = base
       } else {
         const estimate = await this.engine.estimate(target, force)
-        const ai = await this.host.aiLabel()
+        const ai = await this.host.aiLabel(doctor)
         this.ui = { ...base, view: 'confirm', estimate, aiLabel: ai.label, aiSendsTo: ai.sendsTo }
       }
     } catch (e) {

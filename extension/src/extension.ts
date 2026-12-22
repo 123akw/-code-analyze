@@ -308,7 +308,7 @@ export function activate(context: vscode.ExtensionContext): void {
     info: msg => { void vscode.window.showInformationMessage(msg) },
     openSettings: () => { void vscode.commands.executeCommand('workbench.action.openSettings', 'codeAnalyze') },
     chooseAI: async () => { await runChooseAI(store, await doctor(), aiUi, await codexModelCache()) },
-    aiLabel: async () => aiLabel(await doctor(), store.get()),
+    aiLabel: async doctor => aiLabel(doctor, store.get()),
     askReason: async () => vscode.window.showInputBox({
       title: '代码体检', prompt: '为什么不算问题？写一句，同事以后也看得到。', placeHolder: '比如：这里的重试由上一层统一做了', ignoreFocusOut: true,
     }),

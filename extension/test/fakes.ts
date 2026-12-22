@@ -95,7 +95,8 @@ export class FakeHost implements Host {
   info(msg: string) { this.infos.push(msg) }
   openSettings() { this.settingsCalls++ }
   async chooseAI() { this.chooseCalls++ }
-  async aiLabel() { return this.ai }
+  labelFor: unknown[] = []
+  async aiLabel(doctor: Doctor) { this.labelFor.push(doctor.selected); return this.ai }
   async askReason() { return this.reason }
   liveLine(fingerprint: string, line: number) { return this.live[fingerprint] ?? line }
   unsaved(file: string) { return this.unsavedFiles.has(file) }

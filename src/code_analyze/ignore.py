@@ -4,7 +4,8 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
-from code_analyze.deep import ensure_state_dir, keep_aside, write_json
+from code_analyze.deep import ensure_state_dir, keep_aside
+from code_analyze.files import write_json
 
 
 def _file(state_dir: Path) -> Path:

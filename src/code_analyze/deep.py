@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 from dataclasses import asdict, dataclass, fields
 from datetime import datetime, timezone
 from pathlib import Path
@@ -10,7 +9,7 @@ from pathlib import Path
 from code_analyze.backend import Backend, BackendError
 from code_analyze.chunks import Chunk, make_chunks
 from code_analyze.config import Config
-from code_analyze.files import SourceFile, file_lines
+from code_analyze.files import SourceFile, file_lines, write_json
 from code_analyze.gitio import git_output
 from code_analyze.knowledge import LAYER_CN, Item, checklist_version
 from code_analyze.metrics import measure_file
@@ -50,13 +49,6 @@ def keep_aside(path: Path) -> None:
         path.replace(path.with_name(path.name + ".broken"))
     except OSError:
         pass
-
-
-def write_json(path: Path, data: object) -> None:
-    """先写临时文件再改名，读的人不会看到写了一半的文件。"""
-    tmp = path.with_name(path.name + f".{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
 
 
 def _known(cls, raw: dict) -> dict:

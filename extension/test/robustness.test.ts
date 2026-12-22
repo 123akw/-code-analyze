@@ -42,6 +42,12 @@ describe('重查和换 AI', () => {
     await c.handle('confirmDeep')
     expect(fake.deepForce).toEqual([true])
   })
+  it('one click on 深查 looks for the AI once and reuses the answer', async () => {
+    let calls = 0
+    const real = fake.doctor.bind(fake); fake.doctor = () => { calls++; return real() }
+    await c.handle('askDeep', 'billing/batch.py')
+    expect(calls).toBe(1); expect(host.labelFor).toEqual(['claude-code:default'])
+  })
   it('when a deep check breaks off, another AI can be chosen right there', async () => {
     await c.handle('askDeep', 'billing/batch.py'); await c.handle('confirmDeep')
     await fake.finishDeep(4, undefined, 'Claude Code 的额度用完了')

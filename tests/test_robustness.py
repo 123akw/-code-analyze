@@ -230,6 +230,25 @@ def test_sigterm_stops_an_endpoint_that_does_not_answer(tmp_path):
         silent.close()
 
 
+# ---- 缓存 ----
+
+def test_a_cut_short_cache_write_leaves_the_old_cache_usable(git_repo, monkeypatch):
+    main(["scan", "--root", str(git_repo)])
+    cache = next((git_repo / ".code-analyze" / "cache").glob("*.json"))
+    before = cache.read_text(encoding="utf-8")
+    real = Path.write_text
+
+    def half(self, text, *a, **kw):
+        if self.name.startswith(cache.name):
+            real(self, text[:5], *a, **kw)
+            raise OSError("磁盘满了")
+        return real(self, text, *a, **kw)
+
+    monkeypatch.setattr(Path, "write_text", half)
+    assert main(["scan", "--root", str(git_repo)]) == 2
+    assert cache.read_text(encoding="utf-8") == before
+
+
 # ---- 版本号 ----
 
 def test_engine_and_extension_carry_one_version():

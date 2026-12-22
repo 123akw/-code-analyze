@@ -7,8 +7,8 @@ from pathlib import Path
 
 from code_analyze import __version__
 from code_analyze.config import Config
-from code_analyze.deep import FileDeep, ensure_state_dir, head_commit, write_json
-from code_analyze.files import SourceFile, read_text
+from code_analyze.deep import FileDeep, ensure_state_dir, head_commit
+from code_analyze.files import SourceFile, read_text, write_json
 from code_analyze.health import file_health, grade, hotspots, repo_health
 from code_analyze.knowledge import load_checklist
 from code_analyze.metrics import FileMetrics, is_shallow
