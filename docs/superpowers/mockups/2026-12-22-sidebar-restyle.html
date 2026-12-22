@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>代码体检新样式小样</title>
+<meta name="claude:search" content="代码体检 VS Code 侧边栏的两种新样式：化验单和屎山地形图，并排放着，都能点。可以切标签、点问题、走一遍深查、换深色浅色。数据是编的。">
+<style>
+:root{--bg:#181818;--fg:#d4d4d4;--dim:#9d9d9d;--line:#383838;--hover:#262829;--on:#04395e;--btn:#0078d4;--btnfg:#fff;--link:#4daafc;--err:#f8705f;--warn:#d7a72a;--ok:#7bc98f;--page:#101010;--peak:#8b6a48;--peak2:#5f4a36;--sky:#1d2226;color-scheme:dark}
+:root[data-theme=light]{--bg:#f8f8f8;--fg:#333;--dim:#666;--line:#d8d8d8;--hover:#ececec;--on:#d6e6f5;--btn:#005fb8;--btnfg:#fff;--link:#005fb8;--err:#c02f14;--warn:#8f6500;--ok:#2f7d3b;--page:#e4e4e4;--peak:#93714a;--peak2:#7a5d3c;--sky:#e9eef0;color-scheme:light}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--page);color:var(--fg);font:13px/1.55 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
+p,h1,h2{margin:0}button{font:inherit;color:inherit;background:none;border:0;padding:0;text-align:left;cursor:pointer}
+button:focus-visible,summary:focus-visible{outline:2px solid var(--link);outline-offset:-2px}
+.page{max-width:1060px;margin:0 auto;padding:28px 16px 56px}
+.head h1{font-size:26px;line-height:1.2}.head p{font-size:15px;max-width:62ch;margin-top:6px}
+.head .b{margin-top:14px;min-height:36px;padding:0 14px;border:1px solid var(--line);border-radius:3px;background:var(--bg)}
+.duo{display:flex;flex-wrap:wrap;gap:32px;margin-top:24px}.duo>div{flex:1 1 320px;max-width:380px}.duo h2{font-size:17px}.duo h2+p{margin:2px 0 12px;color:var(--dim)}
+.why{flex:1 1 200px!important;font-size:14px}.why li{margin:8px 0}.why ul{padding-left:18px;margin:8px 0}
+/* ---------- 侧边栏 ---------- */
+.side{background:var(--bg);border:1px solid var(--line);height:760px;display:flex;flex-direction:column;position:relative}
+.body{overflow-y:auto;flex:1}
+.kai{font-family:"Kaiti SC","STKaiti","KaiTi","楷体",serif}
+.mono{font-family:Menlo,Consolas,monospace;font-size:12px}.dim{color:var(--dim)}.err{color:var(--err)}.warn{color:var(--warn)}.ok{color:var(--ok)}
+.num{font-variant-numeric:tabular-nums}
+.pri{background:var(--btn);color:var(--btnfg);padding:4px 12px;border-radius:2px}.sub{padding:3px 10px;border:1px solid var(--line);border-radius:2px}.sub:hover{background:var(--hover)}.lnk{color:var(--link)}.lnk:hover{text-decoration:underline}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+/* 化验单 */
+.slip{padding:12px 16px 0;position:relative}
+.slip .t{display:flex;justify-content:space-between;align-items:baseline;gap:8px}.slip .t b{font-size:19px;font-weight:600;letter-spacing:.02em}
+.slip .m{display:flex;gap:14px;color:var(--dim);font-size:12px}
+.lab{width:100%;border-collapse:collapse;margin-top:10px;border-top:2px solid var(--fg);border-bottom:1px solid var(--fg)}
+.lab th{font-weight:400;color:var(--dim);font-size:12px;text-align:left;border-bottom:1px solid var(--line);padding:3px 0}.lab td{padding:3px 0}.lab th:first-child{width:26%}.lab th:last-child{width:34%}
+.lab td:nth-child(2){font-size:15px;font-weight:600}
+.stamp{position:absolute;right:12px;top:62px;width:116px;height:116px;color:var(--err);pointer-events:none}
+.stamp.ok{color:var(--ok)}.hit{animation:hit .22s cubic-bezier(.2,.9,.3,1)}@keyframes hit{from{transform:scale(1.7);opacity:0}}
+.order{padding:10px 16px 14px}.order .kai{font-size:17px;line-height:1.45;text-wrap:pretty}
+/* 地形图 */
+.map{background:var(--sky);position:relative}.map svg{display:block;width:100%}.map .bar{position:absolute;inset:10px 14px auto;display:flex;justify-content:space-between;align-items:flex-start}
+.map .big{font-size:40px;font-weight:600;line-height:1}.peak{cursor:pointer}.peak:hover path:first-child{opacity:.85}
+.four{display:grid;grid-template-columns:repeat(4,1fr);border-bottom:1px solid var(--line);padding:8px 14px}.four b{font-size:17px;display:block;line-height:1.3}.four span{color:var(--dim);font-size:12px}
+/* 标签 */
+.tabs{display:grid;grid-template-columns:repeat(3,1fr);position:sticky;top:0;background:var(--bg);z-index:2;border-bottom:1px solid var(--line)}
+.tabs button{padding:8px 4px;text-align:center;color:var(--dim);border-bottom:2px solid transparent}.tabs button:hover{color:var(--fg)}.tabs [aria-selected=true]{color:var(--fg);font-weight:600;border-color:var(--fg)}
+/* 列表 */
+.grp{padding:12px 16px 4px;font-weight:600}
+.it{display:grid;grid-template-columns:20px 1fr;gap:8px;width:100%;padding:7px 16px}.it:hover,.fl:hover{background:var(--hover)}.it.on{background:var(--on)}
+.sev{font-size:11px;line-height:16px;height:18px;margin-top:1px;border:1px solid currentColor;text-align:center}
+.more{padding:4px 16px 12px 44px;background:color-mix(in srgb,var(--on) 45%,transparent)}.more p+p{margin-top:6px}.more b{font-weight:600}
+.fl{display:grid;grid-template-columns:34px 1fr auto;gap:10px;align-items:center;padding:7px 16px}.fl .n{font-size:18px;font-weight:600;text-align:right}
+.fl .nm{display:block;overflow-wrap:anywhere}.ask{margin:2px 16px 10px;padding:10px 12px;border:1px solid var(--btn)}
+.g{padding:12px 16px 2px}.g .kai{font-size:17px;line-height:1.4;text-wrap:pretty}
+.foot{padding:16px;color:var(--dim);display:flex;flex-direction:column;gap:4px}.foot summary{cursor:pointer}
+.run{border-top:1px solid var(--line);padding:8px 16px 10px;background:var(--bg)}.run div{display:flex;justify-content:space-between;gap:8px;align-items:center}.run i{display:block;height:3px;background:var(--line);margin-top:6px}.run i::after{content:"";display:block;height:100%;width:var(--w);background:var(--btn);transition:width .3s}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+@media(max-width:760px){.duo>div{max-width:none}}
+</style></head><body><div class="page">
+<div class="head"><h1>代码体检换个样子</h1><p>两种风格，都能点：切标签、点问题、点「深查」走一遍。功能和内容一样，只有脸不一样。数据是编的。</p><button class="b" id="theme">换成浅色主题看看</button></div>
+<div class="duo">
+<div><h2>甲：化验单</h2><p>像医院的体检报告，盖章定级，最后一句医嘱</p><div class="side" id="A"></div></div>
+<div><h2>乙：屎山地形图</h2><p>每座山是一个文件，越乱越高，点山头就到那个文件</p><div class="side" id="B"></div></div>
+<div class="why"><h2>两种都改了这些</h2><ul><li>打开先看到一件事：现在最该干什么。</li><li>七栏长条收成三个标签：问题、文件、分支。</li><li>同一个问题只出现一次，客户会先发现的排最前。</li><li>点问题，说明就在下面展开，右边代码同时跳到那一行。</li><li>点文件名直接打开文件，以前只能点按钮。</li><li>深查的确认框就在你点的那个文件下面，不再跑到最顶上。</li><li>深查进度固定在最下面，翻到哪都看得到。</li></ul></div>
+</div></div>
+<script>{
+const F=[['web/server.py',4820,47,22,'屎山','','深查','文件有 4,820 行，扣 40 分'],['billing/batch.py',1310,21,38,'屎山','已查','重查','函数 run_batch 有 312 行，扣 22 分'],['orders/sync.py',960,18,47,'发臭','已查','重查','函数 sync_orders 嵌套了 7 层，扣 15 分'],['jobs/worker.py',740,9,55,'发臭','','深查','31% 的代码和别处重复，扣 18 分'],['notify/alerts.ts',410,15,61,'还行','改过了，要重查','重查','近期改了 15 次，扣 9 分']]
+const P=[['高','err',1,'批量扣款没有熔断，同一个错连着出现也继续往下跑','billing/batch.py:212','上游一直报错时，会把剩下的几百笔全部扣失败，客户先打电话来。','连续失败 5 次就停下，并推送告警。'],['高','err',1,'「支付失败」整档不推送，接口超时也在这一档里','notify/alerts.ts:57','接口超时被归进「支付失败」，没人收到提醒。','把超时单独拆出来，推送给值班的人。'],['高','err',1,'同步订单超时后直接重试，会重复建单','orders/sync.py:88','第一次其实成功了，只是回得慢，重试又建一单。','重试前先按单号查一次。'],['中','warn',0,'防重复的记录只存在内存里，重启就丢','orders/sync.py:140','发布重启的那几秒里，同一单可能处理两遍。','记到数据库里。'],['低','dim',0,'失败原因只打了日志，没带单号','billing/batch.py:310','出了事要翻半天日志。','日志里带上单号。']]
+const G=[['这分支开得跟麻花似的，谁来了都得先迷路。','46 个分支。','先删已经并进主线的，再定个规矩：合并完就删。'],['活儿早干完了，人还在工位上坐着。','至少 18 个分支已经并进主线，还留着。','内容都在主线里了，可以删。',['fix/date-format','feat/login-page','feat/export-csv']]]
+const S={};for(const k of'AB')S[k]={tab:'p',sel:-1,ask:-1,run:-1,w:0,hit:0,note:''}
+const tone=n=>n>=80?'ok':n>=60?'':n>=40?'warn':'err'
+const split=f=>{const i=f.lastIndexOf('/');return`<span class="nm"><b>${f.slice(i+1)}</b> <span class="dim">${f.slice(0,i)}</span></span>`}
+const next=k=>`<p class="kai">${k==='A'?'医嘱：':''}先治「批量扣款没有熔断」。这毛病一发作，客户比你先知道。</p><div class="btns"><button class="pri" data-a="sel" data-i="0">带我去看</button><button class="sub" data-a="scan">重新体检</button></div>`
+const slip=s=>`<div class="slip"><div class="t"><b>代码体检单</b></div><div class="m"><span>my-shop</span><span>12-22 14:05</span><span>深查过 18%</span></div>
+<table class="lab"><thead><tr><th>项目</th><th>结果，60 及格</th><th></th></tr></thead><tbody>${[['健康',41,'发臭'],['实现',94,''],['防护',59,''],['告警',59,'']].map(([n,v])=>`<tr><td>${n}</td><td class="num ${v<60?'err':''}">${v}${v<60?' ↓':''}</td><td></td></tr>`).join('')}</tbody></table>
+<svg class="stamp ${s.hit?'hit':''}" viewBox="0 0 112 112" role="img" aria-label="总分 59，不及格"><defs><filter id="ink"><feTurbulence baseFrequency=".9" numOctaves="2" seed="4"/><feDisplacementMap in="SourceGraphic" scale="1.1"/></filter></defs><g transform="rotate(-13 56 56)" fill="none" stroke="currentColor" filter="url(#ink)" opacity=".9"><circle cx="56" cy="56" r="48" stroke-width="3"/><circle cx="56" cy="56" r="43" stroke-width="1"/><g fill="currentColor" stroke="none" text-anchor="middle" font-family="Kaiti SC,STKaiti,KaiTi,serif"><text x="56" y="35" font-size="14" font-weight="700">总分</text><text x="56" y="67" font-size="36" font-weight="700">59</text><text x="56" y="87" font-size="17" font-weight="700">不及格</text></g></g></svg></div><div class="order">${next('A')}</div>`
+function map(){
+ const W=340,B=176,xs=[72,150,214,268,312]
+ const peaks=F.map((f,i)=>{const h=(100-f[3])*1.5,w=h*.62+16,x=xs[i],y=B-h;const d=`M${x-w} ${B}C${x-w*.55} ${B-h*.25} ${x-w*.3} ${y+h*.12} ${x-6} ${y+3}Q${x} ${y-3} ${x+7} ${y+4}C${x+w*.32} ${y+h*.2} ${x+w*.5} ${B-h*.3} ${x+w} ${B}Z`
+  const c=[.28,.5,.72].map(t=>{const q=w*(1-t)*.72,yy=B-h*t;return`<path d="M${x-q} ${yy}q${q*.5} ${-7} ${q} ${-1}t${q} 1" fill="none" stroke="var(--sky)" stroke-opacity=".45"/>`}).join('')
+  const fly=f[3]<40?[[-14,-13],[9,-18],[19,-7]].map(([a,b])=>`<g transform="translate(${x+a} ${y+b})" fill="var(--fg)"><ellipse rx="1.5" ry="2.2"/><g opacity=".5"><ellipse cx="-2.4" cy="-1.2" rx="2.3" ry="1.1" transform="rotate(28 -2.4 -1.2)"/><ellipse cx="2.4" cy="-1.2" rx="2.3" ry="1.1" transform="rotate(-28 2.4 -1.2)"/></g></g>`).join(''):''
+  return{x,y,f,i,s:`<g class="peak" data-a="file" data-i="${i}" tabindex="0" role="button" aria-label="${f[0]}，健康 ${f[3]}"><path d="${d}" fill="var(${i%2?'--peak2':'--peak'})" stroke="var(--sky)" stroke-width="1.5"/>${c}${fly}</g>`}})
+ return`<svg viewBox="0 0 ${W} 196">${[...peaks].reverse().map(p=>p.s).join('')}<rect y="${B}" width="${W}" height="20" fill="var(--peak2)"/>${peaks.slice(0,3).map(p=>`<text x="${p.x}" y="${p.y+34}" text-anchor="middle" font-size="13" font-weight="600" fill="#fff">${p.f[3]}</text>`).join('')}<text x="12" y="190" font-size="11" fill="#fff">最高峰 server.py，健康只有 22 分</text></svg>`}
+const topo=()=>`<div class="map">${map()}<div class="bar"><span></span><span style="text-align:right"><span class="big num err">59</span><br><span class="dim">总分，深查过 18%</span></span></div></div><div class="four">${[['健康',41],['实现',94],['防护',59],['告警',59]].map(([n,v])=>`<div><b class="num ${tone(v)}">${v}</b><span>${n}</span></div>`).join('')}</div><div class="order">${next('B')}</div>`
+function list(k){const s=S[k]
+ if(s.tab==='p'){const row=(p,i)=>`<button class="it ${s.sel===i?'on':''}" data-a="sel" data-i="${i}" aria-expanded="${s.sel===i}"><span class="sev ${p[1]}">${p[0]}</span><span>${p[3]}<br><span class="mono dim">${p[4]}</span></span></button>${s.sel===i?`<div class="more"><p><b>会怎么出事</b><br>${p[5]}</p><p><b>怎么改</b><br>${p[6]}</p><div class="btns"><button class="sub">不算问题，忽略</button></div></div>`:''}`
+  return`<p class="grp err">客户会比你先发现</p>${P.map((p,i)=>p[2]?row(p,i):'').join('')}<p class="grp">其他</p>${P.map((p,i)=>p[2]?'':row(p,i)).join('')}`}
+ if(s.tab==='f')return`<p class="grp">越乱、改得越勤，排得越前</p>${F.map((f,i)=>`<div class="fl"><span class="n num ${tone(f[3])}">${f[3]}</span><button title="打开这个文件">${split(f[0])}<span class="dim">${f[1].toLocaleString()} 行，90 天改 ${f[2]} 次${f[5]?`，${f[5]}`:''}</span></button><button class="sub" data-a="ask" data-i="${i}" ${s.run>=0?'disabled':''}>${f[6]}</button></div>${s.ask===i?`<div class="ask"><b>深查 ${f[0].split('/').pop()}？</b><p>约 ${Math.max(1,Math.round(f[1]/540))} 分钟，用 Claude Code，会花一部分额度。只读，不改文件。</p><p class="dim">${f[7]}</p><div class="btns"><button class="pri" data-a="go" data-i="${i}">开始深查</button><button class="sub">换一个 AI</button><button class="sub" data-a="ask" data-i="-1">先不查</button></div></div>`:''}`).join('')}`
+ return G.map(g=>`<div class="g"><p class="kai">${g[0]}</p><p>${g[1]}</p><p class="dim">${g[2]}</p>${g[3]?`<details class="dim"><summary>看是哪些分支</summary>${g[3].map(b=>`<div class="mono">${b}</div>`).join('')}</details>`:''}</div>`).join('')}
+function draw(k){const s=S[k],el=document.getElementById(k),y=el.querySelector('.body')?.scrollTop||0
+ el.innerHTML=`<div class="body">${k==='A'?slip(s):topo()}<div class="tabs" role="tablist">${[['p','问题 5'],['f','文件 5'],['g','分支 挺乱']].map(([t,n])=>`<button role="tab" aria-selected="${s.tab===t}" data-a="tab" data-i="${t}">${n}</button>`).join('')}</div>${list(k)}<div class="foot"><details><summary>扫了 132 个文件，没扫 24 个</summary>没扫的是 .sh 15 个、.html 9 个，还不支持。</details><details><summary>已忽略 2 条</summary>点开可以恢复。</details><span>版本 0.1.6 <button class="lnk">检查更新</button></span></div></div>${s.run>=0?`<div class="run"><div><span>正在深查 ${F[s.run][0].split('/').pop()}，已读 ${s.w}%</span><button class="sub" data-a="stop">停止</button></div><i style="--w:${s.w}%"></i></div>`:s.note?`<div class="run"><div><span>${s.note}</span><button class="sub" data-a="ok">知道了</button></div></div>`:''}`
+ el.querySelector('.body').scrollTop=y;s.hit=0}
+const into=(k,q)=>document.querySelector(`#${k} ${q}`)?.scrollIntoView({block:'nearest'})
+document.addEventListener('click',e=>{const b=e.target.closest('[data-a]'),side=e.target.closest('.side')
+ if(e.target.id==='theme'){const l=document.documentElement.dataset.theme==='light';document.documentElement.dataset.theme=l?'dark':'light';e.target.textContent=l?'换成浅色主题看看':'换回深色主题';return}
+ if(!b||!side)return;const k=side.id,s=S[k],i=+b.dataset.i
+ switch(b.dataset.a){
+ case'tab':s.tab=b.dataset.i;break
+ case'sel':s.tab='p';s.sel=s.sel===i&&b.classList.contains('it')?-1:i;draw(k);into(k,'.more');return
+ case'ask':s.ask=s.ask===i?-1:i;draw(k);into(k,'.ask');return
+ case'file':s.tab='f';s.ask=i;draw(k);into(k,'.ask');return
+ case'go':s.ask=-1;s.run=i;s.w=0;s.note='';clearInterval(s.t);s.t=setInterval(()=>{s.w+=10;if(s.w>=100){clearInterval(s.t);s.note=`${F[s.run][0].split('/').pop()} 查完了，发现 2 条。`;s.run=-1}draw(k)},400);break
+ case'stop':clearInterval(s.t);s.run=-1;s.note='已停止，查完的部分留着。';break
+ case'ok':s.note='';break
+ case'scan':s.hit=1}
+ draw(k)})
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.classList?.contains('peak'))e.target.dispatchEvent(new MouseEvent('click',{bubbles:true}))})
+draw('A');draw('B')
+}</script></body></html>
