@@ -86,7 +86,12 @@ export interface Report {
   dropped: number
   gaps: { layer: Layer; item: string; name: string; count: number }[]
   scope?: Scope                      // 旧版本写的结果里没有
+  git?: GitCheck | null              // 同上；不是 git 仓库时是 null
 }
+
+/** 分支和提交体检。文字都是引擎写好的；分支名和提交说明来自被查的项目，显示时要转义。 */
+export interface GitNote { id: string; say: string; fact: string; tip: string; count: number; names: string[] }
+export interface GitCheck { verdict: string; say: string; main: string | null; branches: number; commits: number; shallow: boolean; notes: GitNote[] }
 
 /** cwd：引擎在哪个目录里启动。绝不能是被检查的项目——Python 会把当前目录里的文件当模块加载。 */
 export interface Launch { command: string; args: string[]; env: Record<string, string>; cwd: string }

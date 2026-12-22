@@ -1,5 +1,5 @@
 // 把引擎的结果和界面状态变成「侧边栏上要显示什么」。纯函数，不碰 VS Code。
-import type { Deduction, Estimate, Finding, Report, Scope, Severity, SkipReason } from './types'
+import type { Deduction, Estimate, Finding, GitCheck, Report, Scope, Severity, SkipReason } from './types'
 
 export type View = 'empty' | 'scanning' | 'result' | 'confirm' | 'deep' | 'nopython' | 'noengine' | 'noai' | 'broken' | 'unreadable'
 
@@ -28,6 +28,9 @@ export interface IgnoredItem { fp: string; title: string; where: string; reason:
 export interface ScopeGroup { reason: SkipReason; text: string; paths: string[]; more: string }
 /** 体检扫了哪些、没扫哪些。aside 写在栏目标题上，收起时也看得到。 */
 export interface ScopeModel { aside: string; lines: string[]; groups: ScopeGroup[]; tail: string[] }
+/** 分支和提交：每条先一句点评，再是数字，再是怎么收拾。 */
+export interface GitItem { id: string; say: string; fact: string; tip: string; names: string[]; more: string }
+export interface GitModel { verdict: string; tone: Tone; lines: string[]; items: GitItem[]; tail: string }
 /** 没有结果可看时占满整个侧边栏的说明。 */
 export interface Screen { title?: string; tone?: Tone; lines: string[]; dim?: string; detail?: string; busy?: boolean; buttons: Btn[] }
 /** 压在结果上方的一块：深查前确认、深查中、深查用不了、深查中断。 */
@@ -57,7 +60,8 @@ export interface SidebarModel {
   gaps: GapRow[]
   ignored: IgnoredItem[]
   scope: ScopeModel | null
-  open: { first: boolean; hot: boolean; find: boolean; gap: boolean; ign: boolean; scope: boolean }
+  git: GitModel | null
+  open: { first: boolean; hot: boolean; git: boolean; find: boolean; gap: boolean; ign: boolean; scope: boolean }
 }
 
 const SEV_CN: Record<Severity, string> = { high: '高', medium: '中', low: '低' }
@@ -225,6 +229,22 @@ function scopeOf(report: Report): ScopeModel {
   }
 }
 
+const GIT_TONE: Record<string, Tone> = { 清爽: 'ok', 有点乱: 'warn', 挺乱: 'warn', 拧成麻花: 'err' }
+
+function gitOf(g: GitCheck | null | undefined): GitModel | null {
+  if (!g) return null
+  const lines = g.verdict === '没量出来' ? ['这次没量出来，不影响代码体检。重新体检可以再试一次。']
+    : g.verdict === '先不点评' ? ['还小，先不点评。提交满 20 次，或者分支到 5 个再看。']
+    : g.verdict === '历史不全' ? ['这是浅克隆，提交历史不全，分支只看了数量和名字，没发现问题。']
+    : g.notes.length ? [] : [g.say, g.branches ? `除了主线有 ${fmt(g.branches)} 个分支，没有要收拾的。` : '只有一条主线。']
+  return {
+    verdict: g.verdict, tone: GIT_TONE[g.verdict] ?? 'dim', lines,
+    items: g.notes.map(n => ({ id: n.id, say: n.say, fact: n.fact, tip: n.tip, names: n.names,
+      more: n.names.length && n.count > n.names.length ? `还有 ${fmt(n.count - n.names.length)} 个没列出` : '' })),
+    tail: '远程分支按本机上次同步的算。这一栏不影响总分。',
+  }
+}
+
 export function sortFindings(findings: Finding[]): Finding[] {
   return [...findings].sort((a, b) => SEV_ORDER[a.severity] - SEV_ORDER[b.severity] || a.file.localeCompare(b.file) || a.line - b.line)
 }
@@ -232,7 +252,7 @@ export function sortFindings(findings: Finding[]): Finding[] {
 export function buildSidebar(report: Report | null, ui: UiState, about?: About): SidebarModel {
   const hasResults = report !== null && RESULT_VIEWS.includes(ui.view)
   // 「已忽略」和「体检范围」平时收着，点了才展开；别的几栏平时开着
-  const open = { first: !ui.collapsed.first, hot: !ui.collapsed.hot, find: !ui.collapsed.find, gap: !ui.collapsed.gap, ign: ui.collapsed.ign === false, scope: ui.collapsed.scope === false }
+  const open = { first: !ui.collapsed.first, hot: !ui.collapsed.hot, git: !ui.collapsed.git, find: !ui.collapsed.find, gap: !ui.collapsed.gap, ign: ui.collapsed.ign === false, scope: ui.collapsed.scope === false }
   const facts: FileFacts = {
     kept: file => (report ? report.findings.filter(f => f.file === file).length : 0),
     recorded: file => !!report?.files.find(f => f.path === file)?.deep,
@@ -241,7 +261,7 @@ export function buildSidebar(report: Report | null, ui: UiState, about?: About):
     view: ui.view, canScan: hasResults, hasResults, open, about,
     screen: report === null && ui.view === 'result' ? screenOf({ ...ui, view: 'empty' }) : screenOf(ui),
     panel: panelOf(ui, facts),
-    total: null, cover: '0%', scores: [], first: [], hot: [], findings: [], findSummary: '', gaps: [], ignored: [], scope: null,
+    total: null, cover: '0%', scores: [], first: [], hot: [], findings: [], findSummary: '', gaps: [], ignored: [], scope: null, git: null,
   }
   if (!hasResults || report === null) return base
 
@@ -297,6 +317,7 @@ export function buildSidebar(report: Report | null, ui: UiState, about?: About):
     findNote: report.dropped > 0 ? `AI 另外报了 ${report.dropped} 条，引用的代码在文件里对不上，没有采用。` : undefined,
     gaps,
     scope: scopeOf(report),
+    git: gitOf(report.git),
     ignored: (report.ignored ?? []).map(i => ({ fp: i.fingerprint, title: i.title, where: `${i.file}:${i.line}`, reason: i.reason })),
   }
 }

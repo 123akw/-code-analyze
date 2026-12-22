@@ -76,3 +76,8 @@ section { border-top: 1px solid var(--line); }
 .why summary { cursor: pointer; }
 .why summary:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
 .why ul { margin: 2px 0 0; padding-left: 18px; }
+
+/* 分支和提交：一句点评，一行数字，一行怎么收拾 */
+.git { padding: 0 16px 12px 30px; display: flex; flex-direction: column; gap: 14px; }
+.git .say { font-weight: 600; text-wrap: pretty; }
+.git li { overflow-wrap: anywhere; }

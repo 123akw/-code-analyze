@@ -9,7 +9,7 @@ import signal
 import sys
 from pathlib import Path
 
-from code_analyze import __version__
+from code_analyze import __version__, gitcheck
 from code_analyze.backend import BackendError, stop_running
 from code_analyze.backend.select import NAMES, NoBackend, detect, pick
 from code_analyze.chunks import estimate, make_chunks
@@ -38,7 +38,7 @@ def _say(text: str) -> None:
 def _rescan(root: Path, state_dir: Path, cfg) -> dict:
     files, scope = survey(root, cfg)
     metrics = measure_repo(root, files, cfg, state_dir / "cache" / "metrics.json")
-    report = build_report(root, cfg, files, metrics, DeepStore(state_dir).load_state(), load_ignores(state_dir), scope)
+    report = build_report(root, cfg, files, metrics, DeepStore(state_dir).load_state(), load_ignores(state_dir), scope, gitcheck.check(root))
     write_report(state_dir, report)
     return report
 
@@ -60,6 +60,9 @@ def cmd_scan(args, root: Path, state_dir: Path, cfg) -> int:
     if left:
         kinds = "、".join(f"{k['kind']} {k['count']} 个" for k in left["kinds"][:4]) + ("等" if len(left["kinds"]) > 4 else "")
         _say(f"没扫 {left['count']} 个代码文件（{kinds}），这些类型还不支持。")
+    g = report["git"]
+    if g:
+        _say(f"分支和提交：{g['verdict']}。" + " ".join([g["say"]] + [n["say"] + n["fact"] for n in g["notes"][:1]]).strip())
     _say(f"结果写在 {state_dir / 'report.json'}")
     return OK
 

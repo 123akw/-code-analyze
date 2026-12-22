@@ -76,6 +76,14 @@ function results(m: SidebarModel): string {
   const hot = section('hot', m.open.hot, '热点', '', '又乱又常改的文件，最该先看',
     `<div>${m.hotNote ? p(m.hotNote, 'dim pad') : ''}${hotRows || p('没有健康分低的文件。想深查某个文件，在资源管理器里右键它，选「代码体检：深查这个文件」。', 'dim pad')}</div>`)
 
+  const g = m.git
+  const gitCol = g
+    ? section('git', m.open.git, '分支和提交', '', g.verdict, `<div class="git">${g.lines.length ? `<div>${g.lines.map((l, i) => p(l, i === 0 && g.lines.length > 1 ? 'say' : '')).join('')}</div>` : ''}`
+      + `${g.items.map(i => `<div>${p(i.say, 'say')}${p(i.fact)}${p(i.tip, 'dim')}${i.names.length
+        ? `<details class="why" data-keep="git:${esc(i.id)}"><summary>看是哪些分支</summary><ul>${i.names.map(n => `<li class="mono">${esc(n)}</li>`).join('')}${i.more ? `<li>${esc(i.more)}</li>` : ''}</ul></details>` : ''}</div>`).join('')}`
+      + `${p(g.tail, 'dim')}</div>`)
+    : ''
+
   const empty = m.findEmpty === 'unchecked' ? p('还没有发现。深查过的文件，查出的问题会列在这里。', 'dim pad')
     : m.findEmpty === 'clean' ? p('深查过的文件里没发现清单上的问题。', 'dim pad') : ''
   const find = section('find', m.open.find, '发现', '', m.findSummary, `<div>${empty}${m.findings.map(findingRow).join('')}${m.findNote ? p(m.findNote, 'dim pad') : ''}</div>`)
@@ -89,7 +97,7 @@ function results(m: SidebarModel): string {
         `<div class="hot"><div class="col"><span>${esc(i.title)}</span><span class="meta"><span class="mono">${esc(i.where)}</span></span>`
         + `<span class="dim">原因：${esc(i.reason)}</span></div><button class="sub" data-action="unignore" data-arg="${esc(i.fp)}">恢复</button></div>`).join('')}</div>`)
     : ''
-  return `<div class="results">${top}${scope}${first}${hot}${find}${gap}${ign}</div>`
+  return `<div class="results">${top}${scope}${first}${hot}${gitCol}${find}${gap}${ign}</div>`
 }
 
 export function renderSidebar(m: SidebarModel): string {
