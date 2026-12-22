@@ -1,7 +1,7 @@
 // 把侧边栏模型变成 HTML 片段，以及悬浮说明的 Markdown。纯函数。
 // 不写内联样式、不写内联脚本（内容安全策略会拦）；可点的东西都是带 data-action 的按钮。
-import type { Finding, FirstSeenBy } from './types'
-import { LAYER_CN, sevText, type Btn, type FindingRow, type Panel, type Screen, type SidebarModel } from './viewModel'
+import type { Finding } from './types'
+import { LAYER_CN, sevText, whoText, type Btn, type FindingRow, type HotRow, type Panel, type Screen, type SidebarModel, type Slip } from './viewModel'
 
 export function esc(s: string): string {
   return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')
@@ -41,20 +41,79 @@ function section(key: string, open: boolean, title: string, titleCls: string, as
     + `<span class="${titleCls}">${esc(title)}</span>${aside ? `<span class="aside">${esc(aside)}</span>` : ''}</button>${open ? body : ''}</section>`
 }
 
+/** 盖在化验单上的红章。边缘用滤镜弄毛一点，像真的印泥。 */
+function stamp(s: NonNullable<Slip['stamp']>): string {
+  const label = `${s.top} ${s.value}，${s.word}`
+  return `<svg class="stamp tone-${s.tone}" viewBox="0 0 112 112" role="img" aria-label="${esc(label)}">`
+    + '<defs><filter id="ink"><feTurbulence baseFrequency=".9" numOctaves="2" seed="4"/><feDisplacementMap in="SourceGraphic" scale="1.1"/></filter></defs>'
+    + '<g transform="rotate(-13 56 56)" fill="none" stroke="currentColor" filter="url(#ink)"><circle cx="56" cy="56" r="48" stroke-width="3"/><circle cx="56" cy="56" r="43"/>'
+    + `<g fill="currentColor" stroke="none" text-anchor="middle"><text x="56" y="35" font-size="14">${esc(s.top)}</text><text x="56" y="67" font-size="36">${esc(s.value)}</text><text x="56" y="87" font-size="17">${esc(s.word)}</text></g></g></svg>`
+}
+
+function slip(s: Slip, about: string): string {
+  const meta = [s.project, s.when, s.cover].filter(Boolean)
+  return `<div class="slip"${s.at ? ` data-at="${esc(s.at)}"` : ''}><div class="name"><span class="title">代码体检单</span>${about}</div>`
+    + `${meta.length ? `<div class="meta">${meta.map(t => `<span>${esc(t)}</span>`).join('')}</div>` : ''}`
+    + `<table class="lab"><thead><tr><th>项目</th><th>结果，60 及格</th></tr></thead><tbody>${s.rows.map(r =>
+      `<tr><td>${esc(r.label)}</td><td class="${r.low ? 'tone-err' : r.value === '待查' ? 'none' : ''}">${esc(r.value)}${r.low ? '<span aria-label="偏低"> ↓</span>' : ''}</td></tr>`).join('')}</tbody></table>`
+    + `${s.stamp ? stamp(s.stamp) : ''}</div>`
+}
+
 function findingRow(f: FindingRow): string {
-  return `<button class="row${f.on ? ' on' : ''}" data-action="pick" data-arg="${esc(f.fp)}">`
+  const part = (label: string, text: string) => (text ? `<dt>${label}</dt><dd>${esc(text)}</dd>` : '')
+  return `<button class="row${f.on ? ' on' : ''}" data-action="${f.on ? 'fold' : 'pick'}" data-arg="${esc(f.fp)}" aria-expanded="${f.on}">`
     + `<span class="sev tone-${f.tone}">${esc(f.sev)}</span><span class="col"><span>${esc(f.title)}</span>`
     + `<span class="meta"><span class="mono">${esc(f.where)}</span>${f.stale ? `<span>${esc(f.stale)}</span>` : ''}</span></span></button>`
+    + (f.on ? `<div class="more" data-show="find:${esc(f.fp)}"><dl>${part('会怎么出事', f.how)}${part('谁会先发现', f.who)}${part('怎么改', f.fix)}${part('真实病例', f.example)}</dl>`
+      + `<div class="btns"><button class="sub" data-action="pick" data-arg="${esc(f.fp)}">跳到代码</button><button class="sub" data-action="ignore" data-arg="${esc(f.fp)}">不算问题，忽略</button></div></div>` : '')
+}
+
+function findTab(m: SidebarModel): string {
+  const empty = m.findEmpty === 'unchecked' ? p('还没有问题可看。深查过的文件，查出的问题会列在这里。', 'dim pad')
+    : m.findEmpty === 'clean' ? p('深查过的文件里没发现清单上的问题。', 'dim pad') : ''
+  const gap = m.gaps.length
+    ? section('gap', m.open.gap, '缺的环节', '', '', `<div class="gaps">${m.gaps.map(g =>
+        `<div class="gap"><span>${esc(g.layer)}</span><span class="dim">${g.count} 处</span><span>${esc(g.names)}</span></div>`).join('')}</div>`)
+    : ''
+  return `${empty}${m.first.length ? `<h2 class="tone-err">客户会比你先发现</h2>${m.first.map(findingRow).join('')}` : ''}`
+    + `${m.findings.length ? `${m.first.length ? '<h2>其他问题</h2>' : '<h2>问题</h2>'}${m.findings.map(findingRow).join('')}` : ''}`
+    + `${m.findNote ? p(m.findNote, 'dim pad') : ''}${gap}`
+}
+
+function fileRow(h: HotRow): string {
+  const cut = h.path.lastIndexOf('/')
+  const facts = [`${h.lines} 行`, h.churn === null ? '' : `90 天改 ${h.churn} 次`, h.status === '已过期' ? '改过了，要重查' : h.status === '已查' && h.by ? `${h.by} 查过` : h.status].filter(Boolean).join('，')
+  return `<div class="file"><span class="mark tone-${h.tone}" title="健康分，${esc(h.grade)}">${esc(h.health)}</span><div class="col">`
+    + `<button class="open" data-action="openFile" data-arg="${esc(h.path)}" title="打开这个文件"><b>${esc(h.path.slice(cut + 1))}</b> <span class="dim">${esc(h.path.slice(0, Math.max(0, cut)))}</span></button>`
+    + `<span class="dim">${esc(facts)}</span>`
+    + `${h.why.length ? `<details class="why" data-keep="hot:${esc(h.path)}"><summary>${esc(h.grade)}，为什么是这个分</summary><ul>${h.why.map(w => `<li>${esc(w)}</li>`).join('')}</ul></details>` : ''}</div>`
+    + `<button class="sub" data-action="${esc(h.action)}" data-arg="${esc(h.path)}">${esc(h.button)}</button></div>`
+}
+
+function fileTab(m: SidebarModel): string {
+  // 确认框就放在它说的那个文件下面；从右键菜单来的、不在列表里的文件，放在列表最上面
+  const box = m.panel && !m.docked ? `<div data-show="confirm:${esc(m.panel.file ?? '')}">${panel(m.panel)}</div>` : ''
+  const listed = m.hot.some(h => h.path === m.panel?.file)
+  return `${box && !listed ? box : ''}${m.hotNote ? p(m.hotNote, 'dim pad') : ''}`
+    + `${m.hot.length ? '<h2>越乱、改得越勤，排得越前</h2>' : p('没有健康分低的文件。想深查某个文件，在资源管理器里右键它，选「代码体检：深查这个文件」。', 'dim pad')}`
+    + m.hot.map(h => fileRow(h) + (listed && h.path === m.panel?.file ? box : '')).join('')
+}
+
+function gitTab(m: SidebarModel): string {
+  const g = m.git
+  if (!g) return ''
+  return `<div class="git">${g.lines.length ? `<div>${g.lines.map((l, i) => p(l, i === 0 && g.lines.length > 1 ? 'kai' : '')).join('')}</div>` : ''}`
+    + `${g.items.map(i => `<div>${p(i.say, 'kai')}${p(i.fact)}${p(i.tip, 'dim')}${i.names.length
+      ? `<details class="why" data-keep="git:${esc(i.id)}"><summary>看是哪些分支</summary><ul>${i.names.map(n => `<li class="mono">${esc(n)}</li>`).join('')}${i.more ? `<li>${esc(i.more)}</li>` : ''}</ul></details>` : ''}</div>`).join('')}`
+    + `${p(g.tail, 'dim')}</div>`
 }
 
 function results(m: SidebarModel): string {
-  const head = m.total !== null
-    ? `<div class="total"><span class="big">${esc(m.total)}</span><span>总分</span><span class="dim">已深查 ${esc(m.cover)} 的代码</span></div>`
-    : p('还没有总分。实现、防护、告警三项要深查过才有分数，从下面的热点里挑一个文件点「深查」。')
-  const scores = m.scores.map(s =>
-    `<div class="score"><span>${esc(s.label)}</span>${bar(s.width, s.tone)}<span class="num${s.value === '未查' ? ' dim' : ''}">${esc(s.value)}</span><span class="tone-${s.tone}">${esc(s.tag)}</span></div>`).join('')
-  const top = `<div class="summary">${head}<div class="scores">${scores}</div>`
-    + `${p('健康分看代码有多乱，体检就有。另外三项只算深查过的文件；哪一项还有高危问题没处理，就不会高于 59 分。', 'dim')}</div>`
+  const n = m.next
+  const order = `<div class="order">${m.slip?.missing ? p(m.slip.missing, 'dim') : ''}${n ? p(`医嘱：${n.text}`, 'kai') : ''}`
+    + `<div class="btns">${n?.button ? button(n.button) : ''}${m.canScan ? '<button class="sub" data-action="scan">重新体检</button>' : ''}</div></div>`
+  const tabs = `<div class="tabs">${m.tabs.map(t => `<button data-action="tab" data-arg="${t.key}" aria-pressed="${t.key === m.tab}">${esc(t.label)}</button>`).join('')}</div>`
+  const body = m.tab === 'find' ? findTab(m) : m.tab === 'git' ? gitTab(m) : fileTab(m)
 
   const sc = m.scope
   const scope = sc
@@ -62,60 +121,26 @@ function results(m: SidebarModel): string {
         `<div>${p(g.text)}${g.paths.length ? `<details class="why" data-keep="scope:${esc(g.reason)}"><summary>看是哪些文件</summary><ul>${g.paths.map(f => `<li class="mono">${esc(f)}</li>`).join('')}`
         + `${g.more ? `<li>${esc(g.more)}</li>` : ''}</ul></details>` : ''}</div>`).join('')}${sc.tail.map(l => p(l, 'dim')).join('')}</div>`)
     : ''
-
-  const first = m.first.length
-    ? section('first', m.open.first, '客户会比你先发现的问题', 'tone-err', String(m.first.length), `<div>${m.first.map(findingRow).join('')}</div>`)
-    : ''
-
-  const hotRows = m.hot.map(h =>
-    `<div class="hot"><div class="col"><span class="mono">${esc(h.path)}</span><span class="meta"><span>${esc(h.lines)} 行</span>`
-    + `${h.churn === null ? '' : `<span>近 90 天改 ${esc(h.churn)} 次</span>`}<span class="tone-${h.tone}">健康 ${esc(h.health)} ${esc(h.grade)}</span>`
-    + `${h.status ? `<span>${esc(h.status)}</span>` : ''}${h.by ? `<span>由 ${esc(h.by)} 查</span>` : ''}</span>`
-    + `${h.why.length ? `<details class="why" data-keep="hot:${esc(h.path)}"><summary>为什么是这个分</summary><ul>${h.why.map(w => `<li>${esc(w)}</li>`).join('')}</ul></details>` : ''}</div>`
-    + `<button class="sub" data-action="${esc(h.action)}" data-arg="${esc(h.path)}">${esc(h.button)}</button></div>`).join('')
-  const hot = section('hot', m.open.hot, '热点', '', '又乱又常改的文件，最该先看',
-    `<div>${m.hotNote ? p(m.hotNote, 'dim pad') : ''}${hotRows || p('没有健康分低的文件。想深查某个文件，在资源管理器里右键它，选「代码体检：深查这个文件」。', 'dim pad')}</div>`)
-
-  const g = m.git
-  const gitCol = g
-    ? section('git', m.open.git, '分支和提交', '', g.verdict, `<div class="git">${g.lines.length ? `<div>${g.lines.map((l, i) => p(l, i === 0 && g.lines.length > 1 ? 'say' : '')).join('')}</div>` : ''}`
-      + `${g.items.map(i => `<div>${p(i.say, 'say')}${p(i.fact)}${p(i.tip, 'dim')}${i.names.length
-        ? `<details class="why" data-keep="git:${esc(i.id)}"><summary>看是哪些分支</summary><ul>${i.names.map(n => `<li class="mono">${esc(n)}</li>`).join('')}${i.more ? `<li>${esc(i.more)}</li>` : ''}</ul></details>` : ''}</div>`).join('')}`
-      + `${p(g.tail, 'dim')}</div>`)
-    : ''
-
-  const empty = m.findEmpty === 'unchecked' ? p('还没有发现。深查过的文件，查出的问题会列在这里。', 'dim pad')
-    : m.findEmpty === 'clean' ? p('深查过的文件里没发现清单上的问题。', 'dim pad') : ''
-  const find = section('find', m.open.find, '发现', '', m.findSummary, `<div>${empty}${m.findings.map(findingRow).join('')}${m.findNote ? p(m.findNote, 'dim pad') : ''}</div>`)
-
-  const gap = m.gaps.length
-    ? section('gap', m.open.gap, '缺的环节', '', '', `<div class="gaps">${m.gaps.map(g =>
-        `<div class="gap"><span>${esc(g.layer)}</span><span class="dim">${g.count} 处</span><span>${esc(g.names)}</span></div>`).join('')}</div>`)
-    : ''
   const ign = m.ignored.length
     ? section('ign', m.open.ign, '已忽略', '', `${m.ignored.length} 条`, `<div>${m.ignored.map(i =>
         `<div class="hot"><div class="col"><span>${esc(i.title)}</span><span class="meta"><span class="mono">${esc(i.where)}</span></span>`
         + `<span class="dim">原因：${esc(i.reason)}</span></div><button class="sub" data-action="unignore" data-arg="${esc(i.fp)}">恢复</button></div>`).join('')}</div>`)
     : ''
-  return `<div class="results">${top}${scope}${first}${hot}${gitCol}${find}${gap}${ign}</div>`
+  const rules = `<details class="rules" data-keep="rules"><summary>这些分怎么算的</summary>${p('健康分看代码有多乱，体检就有。另外三项只算深查过的文件；哪一项还有高危问题没处理，就不会高于 59 分。')}</details>`
+  return `<div class="results">${order}${tabs}<div class="list">${body}</div>${scope}${ign}${rules}</div>`
 }
 
 export function renderSidebar(m: SidebarModel): string {
   const a = m.about
-  const ver = !a ? ''
+  const about = !a ? ''
     : `<span class="ver">版本 ${esc(a.version)}</span>`
       + (a.installed ? `<button class="sub" data-action="restart">重新加载，换成 ${esc(a.installed)}</button>`
         : a.update ? `<button class="sub" data-action="update">更新到 ${esc(a.update)}</button>`
           : '<button class="quiet" data-action="checkUpdate">检查更新</button>')
-  const top = m.canScan || a ? `<div class="top">${ver}${m.canScan ? '<button class="sub" data-action="scan">重新体检</button>' : ''}</div>` : ''
-  const note = m.note
-    ? `<div class="note">${p(m.note.text)}<button class="sub" data-action="${esc(m.note.action)}">${esc(m.note.button)}</button></div>`
-    : ''
-  return `${top}${m.screen ? screen(m.screen) : ''}${m.panel ? panel(m.panel) : ''}${note}${m.hasResults ? results(m) : ''}`
-}
-
-export function whoText(v: FirstSeenBy): string {
-  return v === 'system' ? '系统自动告警' : v === 'customer' ? '客户或下游' : '内部人员碰巧看到'
+  const top = m.slip ? slip(m.slip, about) : a ? `<div class="top">${about}</div>` : ''
+  const docked = m.panel && m.docked ? panel(m.panel)
+    : m.note ? `<div class="note">${p(m.note.text)}<button class="sub" data-action="${esc(m.note.action)}">${esc(m.note.button)}</button></div>` : ''
+  return `${top}${m.screen ? screen(m.screen) : ''}${m.hasResults ? results(m) : ''}${docked ? `<div class="dock">${docked}</div>` : ''}`
 }
 
 /** 把模型写的文字变成不会被当成 Markdown 或 HTML 的一行。 */

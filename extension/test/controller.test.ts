@@ -47,7 +47,7 @@ describe('controller', () => {
     await c.handle('confirmDeep'); expect(c.ui.view).toBe('deep'); expect(fake.deepTargets).toEqual(['web/server.py'])
     await fake.finishDeep(0, withServerFindings())
     expect(c.ui).toMatchObject({ view: 'result', note: 'done' })
-    expect(host.htmls.at(-1)).toContain('查完了：web/server.py 共查出 2 条发现。')
+    expect(host.htmls.at(-1)).toContain('查完了：web/server.py 共查出 2 条问题。')
   })
   it('deep that finds nothing → clean note', async () => {
     const c = await running(); await fake.finishDeep(0)
@@ -59,7 +59,7 @@ describe('controller', () => {
     expect(c.ui.progress).toEqual({ done: 2, total: 5, findings: 1 })
     fake.emit({ event: 'chunk', file: 'web/server.py', done: 3, total: 5, findings: 2, cached: false })
     expect(c.ui.progress).toEqual({ done: 3, total: 5, findings: 3 })
-    expect(host.htmls.at(-1)).toContain('已读约 60%，目前发现 3 条')
+    expect(host.htmls.at(-1)).toContain('已读约 60%，目前查出 3 条')
   })
   it('stop → stopped note; unexpected exit 4 → broken', async () => {
     const a = await running(); await a.handle('stopDeep'); expect(fake.stopCalls).toBe(1)
@@ -110,8 +110,8 @@ describe('controller', () => {
   })
   it('toggle, openSettings, chooseAI, recheck', async () => {
     const c = await boot({ report: partial() })
-    await c.handle('toggle', 'hot'); expect(c.ui.collapsed).toEqual({ hot: true })
-    await c.handle('toggle', 'hot'); expect(c.ui.collapsed).toEqual({ hot: false })
+    await c.handle('toggle', 'gap'); expect(c.ui.collapsed).toEqual({ gap: true })
+    await c.handle('toggle', 'gap'); expect(c.ui.collapsed).toEqual({ gap: false })
     await c.handle('openSettings'); expect(host.settingsCalls).toBe(1)
     await c.handle('askDeep', 'web/server.py'); host.ai = { label: 'Codex', sendsTo: undefined }
     await c.handle('chooseAI'); expect(host.chooseCalls).toBe(1); expect(c.ui).toMatchObject({ view: 'confirm', aiLabel: 'Codex' })

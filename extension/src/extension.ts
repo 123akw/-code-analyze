@@ -303,6 +303,16 @@ export function activate(context: vscode.ExtensionContext): void {
         return false
       }
     },
+    async openFile(file) {
+      try {
+        const uri = vscode.Uri.file(path.join(root, file))
+        const open = vscode.window.visibleTextEditors.find(e => e.document.uri.toString() === uri.toString())
+        await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri), { viewColumn: open?.viewColumn ?? vscode.ViewColumn.One, preview: true })
+        return true
+      } catch {
+        return false
+      }
+    },
     showHover: () => { void vscode.commands.executeCommand('editor.action.showHover') },
     setFindings: showFindings,
     info: msg => { void vscode.window.showInformationMessage(msg) },

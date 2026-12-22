@@ -1,6 +1,6 @@
 /* 侧边栏样式。颜色只用 VS Code 主题变量，深色、浅色、高对比主题都跟着走。 */
 :root { --line: var(--vscode-sideBarSectionHeader-border, var(--vscode-widget-border, var(--vscode-contrastBorder, rgba(128, 128, 128, .35)))); }
-body { margin: 0; padding: 0 0 16px; color: var(--vscode-foreground); background: transparent; font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); line-height: 1.5; }
+body { margin: 0; padding: 0; color: var(--vscode-foreground); background: transparent; font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); line-height: 1.5; }
 p { margin: 0; }
 button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; padding: 0; text-align: left; }
 button:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
@@ -42,13 +42,6 @@ button:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-off
 @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
 @media (prefers-reduced-motion: reduce) { .bar.busy span { animation: none; width: 100%; opacity: .5; } }
 
-.summary { padding: 8px 16px 14px; display: flex; flex-direction: column; gap: 10px; }
-.total { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
-.big { font-size: 34px; font-weight: 600; line-height: 1; }
-.scores { display: flex; flex-direction: column; gap: 6px; }
-.score { display: grid; grid-template-columns: 34px minmax(0, 1fr) 36px 46px; gap: 8px; align-items: center; }
-.num { text-align: right; font-variant-numeric: tabular-nums; }
-
 section { border-top: 1px solid var(--line); }
 .sec { display: flex; width: 100%; gap: 6px; align-items: center; padding: 6px 12px; font-weight: 600; }
 .sec:hover, .row:hover { background: var(--vscode-list-hoverBackground); }
@@ -71,13 +64,69 @@ section { border-top: 1px solid var(--line); }
 .gaps { padding: 0 16px 10px 30px; display: flex; flex-direction: column; gap: 4px; }
 .gap { display: grid; grid-template-columns: 34px 40px minmax(0, 1fr); gap: 8px; }
 
-/* 热点里「为什么是这个分」：点开看每一条扣分 */
+/* 点开看细节：扣分明细、哪些文件、哪些分支 */
 .why { color: var(--vscode-descriptionForeground); }
 .why summary { cursor: pointer; }
 .why summary:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
 .why ul { margin: 2px 0 0; padding-left: 18px; }
 
-/* 分支和提交：一句点评，一行数字，一行怎么收拾 */
-.git { padding: 0 16px 12px 30px; display: flex; flex-direction: column; gap: 14px; }
-.git .say { font-weight: 600; text-wrap: pretty; }
+/* ---- 化验单 ---- */
+.slip { position: relative; padding: 12px 16px 0; }
+.slip .name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.slip .title { font-size: 19px; font-weight: 600; margin-right: auto; }
+.slip .meta { font-size: 12px; gap: 0 14px; }
+.lab { width: 100%; border-collapse: collapse; margin-top: 10px; border-top: 2px solid currentColor; border-bottom: 1px solid currentColor; font-variant-numeric: tabular-nums; }
+.lab th { font-weight: 400; font-size: 12px; text-align: left; color: var(--vscode-descriptionForeground); border-bottom: 1px solid var(--line); }
+.lab th, .lab td { padding: 3px 0; }
+.lab th:first-child { width: 27%; }
+.lab td + td { font-size: 15px; font-weight: 600; }
+.lab td + td.none { font-size: inherit; font-weight: 400; color: var(--vscode-descriptionForeground); }
+.stamp { position: absolute; right: 12px; bottom: -2px; width: 112px; height: 112px; pointer-events: none; opacity: .92; }
+.stamp text, .kai { font-family: "Kaiti SC", STKaiti, KaiTi, "楷体", serif; }
+.stamp text { font-weight: 700; }
+.stamp.hit { animation: hit .22s cubic-bezier(.2, .9, .3, 1); }
+@keyframes hit { from { transform: scale(1.7); opacity: 0; } }
+@media (max-width: 239px) { .stamp { position: static; display: block; margin: 8px auto 0; } }
+.kai { font-size: 1.3em; line-height: 1.42; text-wrap: pretty; overflow-wrap: anywhere; }
+.order { padding: 12px 16px 14px; display: flex; flex-direction: column; gap: 8px; }
+
+/* ---- 三个标签 ---- */
+.tabs { position: sticky; top: 0; z-index: 2; display: flex; background: var(--vscode-sideBar-background); border-bottom: 1px solid var(--line); }
+.tabs button { flex: 1 1 0; padding: 8px 4px; text-align: center; color: var(--vscode-descriptionForeground); border-bottom: 2px solid transparent; }
+.tabs button:hover { color: var(--vscode-foreground); }
+.tabs [aria-pressed="true"] { color: var(--vscode-foreground); font-weight: 600; border-bottom-color: currentColor; }
+.tabs button:focus-visible { outline-offset: -2px; }
+.list { padding-bottom: 12px; }
+.list h2 { margin: 0; padding: 12px 16px 4px; font-size: inherit; font-weight: 600; }
+.list > .pad { padding: 12px 16px 4px; }
+.list .row { padding-left: 16px; }
+[data-show] { scroll-margin: 60px 0 110px; }
+
+/* 点开的那条问题 */
+.more { padding: 6px 16px 12px 42px; border-bottom: 1px solid var(--line); background: var(--vscode-list-hoverBackground); }
+.more dl { margin: 0 0 10px; }
+.more dt { font-weight: 600; }
+.more dd { margin: 0 0 6px; overflow-wrap: anywhere; }
+
+/* 文件：左边是健康分 */
+.file { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; gap: 10px; align-items: start; padding: 7px 16px; }
+.file:hover { background: var(--vscode-list-hoverBackground); }
+.mark { font-size: 18px; line-height: 1.2; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+.open { overflow-wrap: anywhere; }
+.open:hover b { text-decoration: underline; }
+.list .panel { margin: 2px 16px 10px; }
+
+/* 分支：一句点评，一行数字，一行怎么收拾 */
+.git { padding: 12px 16px 0; display: flex; flex-direction: column; gap: 14px; }
 .git li { overflow-wrap: anywhere; }
+
+.rules { border-top: 1px solid var(--line); padding: 6px 16px; color: var(--vscode-descriptionForeground); }
+.rules summary { cursor: pointer; }
+.rules p { padding: 4px 0; }
+
+/* 深查进度、中断、查完的提示：固定在最下面，翻到哪都看得到 */
+#app { min-height: 100vh; display: flex; flex-direction: column; }
+.dock { margin-top: auto; position: sticky; bottom: 0; z-index: 3; background: var(--vscode-sideBar-background); border-top: 1px solid var(--line); }
+.dock .panel, .dock .note { margin: 0; border-width: 0 0 0 3px; padding: 10px 14px; }
+.dock .note { border-left-width: 0; align-items: center; }
+@media (prefers-reduced-motion: reduce) { .stamp.hit { animation: none; } }

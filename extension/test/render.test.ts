@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { esc, hoverMarkdown, mdEsc, renderSidebar, whoText } from '../src/render'
-import { buildSidebar, type UiState } from '../src/viewModel'
+import { esc, hoverMarkdown, mdEsc, renderSidebar } from '../src/render'
+import { buildSidebar, whoText, type UiState } from '../src/viewModel'
 import { customerFinding, mock, scanOnly, withFinding } from './helpers'
 
 const ui: UiState = { view: 'result', collapsed: {} }
@@ -24,33 +24,33 @@ describe('renderSidebar', () => {
     expect(out).toContain('它在只读模式下运行，不改任何文件')
   })
   it('every clickable thing is a button with an action, and nothing is inline', () => {
-    const out = html({ selected: mock.findings[0].fingerprint })
+    const out = html({ selected: mock.findings[0].fingerprint }) + html({ tab: 'file' })
     expect(out).not.toMatch(/\son[a-z]+=/i)         // 没有内联事件
     expect(out).not.toContain('style=')             // 没有内联样式（内容安全策略会拦）
     expect(out).not.toContain('<script')
     expect(out).toContain(`data-action="pick" data-arg="${mock.findings[0].fingerprint}"`)
     expect(out).toContain('data-action="askDeep" data-arg="web/server.py"')
-    expect(out).toContain('data-action="toggle" data-arg="hot"')
+    expect(out).toContain('data-action="toggle" data-arg="gap"')
     expect(out).toContain('data-action="scan"')
   })
   it('sections in the order of the mockup, with its words', () => {
     const out = html({})
-    const at = ['总分', '客户会比你先发现的问题', '>热点<', '又乱又常改的文件，最该先看', '>发现<', '缺的环节'].map(k => out.indexOf(k))
+    const at = ['代码体检单', '总分', '医嘱：', '>问题 8<', '客户会比你先发现', '其他问题', '缺的环节', '体检范围'].map(k => out.indexOf(k))
     expect(at.every(i => i >= 0)).toBe(true); expect([...at].sort((a, b) => a - b)).toEqual(at)
-    expect(out).toContain('已深查 18% 的代码')
+    expect(out).toContain('深查过 18%')
     expect(out).toContain('哪一项还有高危问题没处理，就不会高于 59 分')
-    expect(out).toContain('近 90 天改 47 次')
-    expect(out).toContain('由 Claude Code 查')
+    expect(html({ tab: 'file' })).toContain('90 天改 47 次')
+    expect(html({ tab: 'file' })).toContain('Claude Code 查过')
   })
   it('collapsed section hides its rows but keeps its header', () => {
-    const out = html({ collapsed: { hot: true } })
-    expect(out).toContain('热点'); expect(out).not.toContain('web/server.py')
+    const out = html({ collapsed: { gap: true } })
+    expect(out).toContain('缺的环节'); expect(out).not.toContain('外部等待没有上限')
   })
   it('scan-only result explains why there is no total', () => {
-    const out = html({}, scanOnly())
+    const out = html({ tab: 'find' }, scanOnly())
     expect(out).toContain('还没有总分。实现、防护、告警三项要深查过才有分数')
-    expect(out).toContain('还没有发现。深查过的文件，查出的问题会列在这里。')
-    expect(out).not.toContain('客户会比你先发现的问题'); expect(out).not.toContain('缺的环节')
+    expect(out).toContain('还没有问题可看。深查过的文件，查出的问题会列在这里。')
+    expect(out).not.toContain('客户会比你先发现'); expect(out).not.toContain('缺的环节')
   })
   it('each state that blocks the user says what happened and offers the next step', () => {
     const np = html({ view: 'nopython' }, null)

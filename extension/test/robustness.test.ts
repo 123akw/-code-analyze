@@ -115,6 +115,21 @@ describe('重画时不把人展开的东西收起来', () => {
     expect(names.length).toBeGreaterThan(2)
     expect(names).not.toContain(undefined); expect(new Set(names).size).toBe(names.length)
   })
+  it('a new result is stamped with a thump, a redraw or reopening is not', () => {
+    let at = ''; let hits = 0
+    const app = {
+      set innerHTML(html: string) { at = html },
+      querySelectorAll: (sel: string) => (sel === '[data-at]' ? (at ? [{ getAttribute: () => at }] : []) : sel === '.stamp' ? [{ classList: { add() { hits++ } } }] : []),
+    }
+    let send: (e: { data: unknown }) => void = () => {}
+    vm.runInNewContext(readFileSync(path.join(__dirname, '..', 'media', 'sidebar.js'), 'utf8'), {
+      acquireVsCodeApi: () => ({ postMessage() {} }), Element: class {},
+      document: { getElementById: () => app, addEventListener() {}, activeElement: null },
+      window: { addEventListener: (_: string, f: typeof send) => { send = f } },
+    })
+    const show = (html: string) => { send({ data: { type: 'html', html } }); return hits }
+    expect([show('第一次'), show('第一次'), show(''), show('第二次'), show('第二次')]).toEqual([0, 0, 0, 1, 1])      // 空的是「正在体检」
+  })
   it('the page script opens them again after new content arrives', () => {
     // 一个只够这段脚本用的假页面：换内容就换成一批新的、全收着的 details
     const box = (keep: string, open = false) => ({ open, getAttribute: (k: string) => (k === 'data-keep' ? keep : null) })

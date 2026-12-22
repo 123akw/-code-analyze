@@ -116,7 +116,7 @@ describe('控制器', () => {
 
 describe('结果文件里有、界面要显示出来的几样', () => {
   it('a checked or stale file offers a forced recheck; an unchecked or half-checked one a normal deep', () => {
-    const out = html(partial())
+    const out = html(partial(), { tab: 'file' })
     expect(out).toContain('data-action="askDeep" data-arg="web/server.py">接着查<')
     expect(out).toContain('data-action="askRecheck" data-arg="billing/batch.py">重查<')
     expect(out).toContain('data-action="askRecheck" data-arg="notify/alerts.ts">重查<')
@@ -137,12 +137,12 @@ describe('结果文件里有、界面要显示出来的几样', () => {
       { metric: 'dup', value: 0.234, threshold: 0.1, points: 6, where: '' },
       { metric: 'churn', value: 31, threshold: 20, points: 5, where: '' },
     ]
-    const out = html(r)
-    expect(out).toContain('<summary>为什么是这个分</summary>')
+    const out = html(r, { tab: 'file' })
+    expect(out).toContain('为什么是这个分</summary>')
     for (const text of ['文件有 4,820 行，扣 20 分', '函数 handle&lt;img src=x&gt; 分支太多（复杂度 41），扣 15 分', '函数 run 有 310 行，扣 10 分',
       '函数 run 嵌套了 7 层，扣 8 分', '23% 的代码和别处重复，扣 6 分', '近期改了 31 次，扣 5 分']) expect(out).toContain(text)
     expect(out).not.toContain('<img')
-    expect(html(scanOnly()).match(/<summary>/g)).toBeNull()           // 没有扣分的文件不放这一行
+    expect(html(scanOnly(), { tab: 'file' })).not.toContain('为什么是这个分')           // 没有扣分的文件不放这一行
   })
   it('findings the AI cited wrongly are counted, not hidden', () => {
     const r = clone(mock); r.dropped = 3
@@ -151,9 +151,9 @@ describe('结果文件里有、界面要显示出来的几样', () => {
   })
   it('no git, or a shallow clone: says why there is no change count', () => {
     const noGit = clone(mock); noGit.has_git = false
-    expect(html(noGit)).toContain('这个目录不是 git 仓库，看不到哪些文件常改，热点只按代码有多乱来排。')
+    expect(html(noGit, { tab: 'file' })).toContain('这个目录不是 git 仓库，看不到哪些文件常改，这里只按代码有多乱来排。')
     const shallow = clone(mock); shallow.shallow = true
-    expect(html(shallow)).toContain('这是浅克隆，提交历史不全，没有算修改次数，热点只按代码有多乱来排。')
-    expect(html(clone(mock))).not.toContain('热点只按')
+    expect(html(shallow, { tab: 'file' })).toContain('这是浅克隆，提交历史不全，没有算修改次数，这里只按代码有多乱来排。')
+    expect(html(clone(mock))).not.toContain('这里只按')
   })
 })

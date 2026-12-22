@@ -2,7 +2,7 @@
   "name": "code-analyze",
   "displayName": "代码体检",
   "description": "查屎山，查设计缺口：谁来拦、谁会知道。",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "publisher": "code-analyze",
   "engines": {
     "vscode": "^1.85.0"

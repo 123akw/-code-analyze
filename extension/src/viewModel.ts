@@ -1,10 +1,14 @@
 // 把引擎的结果和界面状态变成「侧边栏上要显示什么」。纯函数，不碰 VS Code。
-import type { Deduction, Estimate, Finding, GitCheck, Report, Scope, Severity, SkipReason } from './types'
+import type { Deduction, Estimate, Finding, FirstSeenBy, GitCheck, Report, Scope, Severity, SkipReason } from './types'
 
 export type View = 'empty' | 'scanning' | 'result' | 'confirm' | 'deep' | 'nopython' | 'noengine' | 'noai' | 'broken' | 'unreadable'
 
+/** 结果分三页：问题、文件、分支。 */
+export type Tab = 'find' | 'file' | 'git'
+
 export interface UiState {
   view: View
+  tab?: Tab                         // 没选过时，有问题先看问题，没有就看文件
   selected?: string                 // 选中的发现的指纹
   deepTarget?: string
   force?: boolean                   // 这次深查不用上次的结果，全部重查
@@ -20,8 +24,14 @@ export interface UiState {
 
 export type Tone = 'ok' | 'fg' | 'warn' | 'err' | 'dim'
 export interface Btn { label: string; action: string; arg?: string; primary?: boolean }
-export interface ScoreRow { label: string; value: string; tag: string; width: number; tone: Tone }
-export interface FindingRow { fp: string; sev: string; tone: Tone; title: string; where: string; stale: string; on: boolean }
+/** 化验单上的一行。low：不及格，标一个向下的箭头。 */
+export interface SlipRow { label: string; value: string; low: boolean }
+export interface Stamp { top: string; value: string; word: string; tone: Tone }
+/** 顶上那张化验单。at：哪次体检的，换了一次就重新盖章。 */
+export interface Slip { project: string; when: string; cover: string; at: string; rows: SlipRow[]; stamp?: Stamp; missing?: string }
+/** 医嘱：现在最该干的一件事。 */
+export interface Next { text: string; button?: Btn }
+export interface FindingRow { fp: string; sev: string; tone: Tone; title: string; where: string; stale: string; on: boolean; how: string; who: string; fix: string; example: string }
 export interface HotRow { path: string; lines: string; churn: string | null; health: string; grade: string; tone: Tone; status: string; by: string; button: string; action: string; why: string[] }
 export interface GapRow { layer: string; count: number; names: string }
 export interface IgnoredItem { fp: string; title: string; where: string; reason: string }
@@ -34,7 +44,7 @@ export interface GitModel { verdict: string; tone: Tone; lines: string[]; items:
 /** 没有结果可看时占满整个侧边栏的说明。 */
 export interface Screen { title?: string; tone?: Tone; lines: string[]; dim?: string; detail?: string; busy?: boolean; buttons: Btn[] }
 /** 压在结果上方的一块：深查前确认、深查中、深查用不了、深查中断。 */
-export interface Panel { border: 'accent' | 'line' | 'warn' | 'err'; title: string; lines: string[]; warn?: string; dim?: string; bar?: number | 'busy'; buttons: Btn[] }
+export interface Panel { file?: string; border: 'accent' | 'line' | 'warn' | 'err'; title: string; lines: string[]; warn?: string; dim?: string; bar?: number | 'busy'; buttons: Btn[] }
 
 /** 现在跑的是哪一版；update：查到的新版；installed：已经装好、重启后生效的版本。 */
 export interface About { version: string; update?: string; installed?: string }
@@ -45,15 +55,16 @@ export interface SidebarModel {
   about?: About
   screen?: Screen
   panel?: Panel
+  docked: boolean                   // panel 固定在最下面；只有深查前的确认框跟着文件走
   note?: { text: string; button: string; action: string }
   hasResults: boolean
-  total: string | null
-  cover: string
-  scores: ScoreRow[]
-  first: FindingRow[]
+  slip?: Slip
+  next?: Next
+  tab: Tab
+  tabs: { key: Tab; label: string }[]
+  first: FindingRow[]               // 客户会先发现的；其余的在 findings 里，不重复列
   hot: HotRow[]
   findings: FindingRow[]
-  findSummary: string
   findEmpty?: 'unchecked' | 'clean'
   hotNote?: string                  // 为什么没有修改次数
   findNote?: string                 // AI 报了、但引用对不上代码而没采用的条数
@@ -61,7 +72,7 @@ export interface SidebarModel {
   ignored: IgnoredItem[]
   scope: ScopeModel | null
   git: GitModel | null
-  open: { first: boolean; hot: boolean; git: boolean; find: boolean; gap: boolean; ign: boolean; scope: boolean }
+  open: { gap: boolean; ign: boolean; scope: boolean }
 }
 
 const SEV_CN: Record<Severity, string> = { high: '高', medium: '中', low: '低' }
@@ -133,7 +144,7 @@ function panelOf(ui: UiState, facts: FileFacts): Panel | undefined {
         if (ui.force) lines.push('会全部重新查一遍，不用上次的结果。')
       }
       if (ui.aiLabel) lines.push(`用 ${ui.aiLabel} 来查。`)
-      return { border: 'accent', title: `深查 ${file}？`, lines,
+      return { file, border: 'accent', title: `深查 ${file}？`, lines,
         warn: ui.aiSendsTo ? `被查的代码会发到 ${ui.aiSendsTo}。` : undefined,
         dim: '会用掉这个 AI 的一部分额度。它在只读模式下运行，不改任何文件。',
         buttons: [{ label: '开始深查', action: 'confirmDeep', primary: true }, { label: '换一个 AI', action: 'chooseAI' }, { label: '先不查', action: 'cancelDeep' }] }
@@ -144,7 +155,7 @@ function panelOf(ui: UiState, facts: FileFacts): Panel | undefined {
       if (ui.stopping) return { border: 'line', title: `正在停止深查 ${file}`, bar: 'busy', lines: ['已经查完的部分会留着。'], buttons: [] }
       const tail = '可以接着干别的，查完会在这里提示。'
       return { border: 'line', title: `正在深查 ${file}`, bar: p && p.done > 0 ? pct : 'busy',
-        lines: [p && p.done > 0 ? `已读约 ${pct}%，目前发现 ${p.findings} 条。${tail}` : `刚开始读。${tail}`],
+        lines: [p && p.done > 0 ? `已读约 ${pct}%，目前查出 ${p.findings} 条。${tail}` : `刚开始读。${tail}`],
         buttons: [{ label: '停止深查', action: 'stopDeep' }] }
     }
     case 'noai':
@@ -155,7 +166,7 @@ function panelOf(ui: UiState, facts: FileFacts): Panel | undefined {
       const kept = facts.kept(file)
       const why = (ui.detail ?? '深查没有跑完').replace(/[。.\s]+$/, '')
       return { border: 'err', title: '深查中断了',
-        lines: [facts.recorded(file) ? `${why}。${kept > 0 ? `已经查到的 ${kept} 条发现留着，` : ''}${file} 标成「没查完」。` : `${why}。${file} 这次没有查出结果。`],
+        lines: [facts.recorded(file) ? `${why}。${kept > 0 ? `已经查到的 ${kept} 条问题留着，` : ''}${file} 标成「没查完」。` : `${why}。${file} 这次没有查出结果。`],
         buttons: [{ label: '接着查', action: 'confirmDeep', primary: true }, { label: '换一个 AI', action: 'chooseAI' }, { label: '先这样', action: 'cancelDeep' }] }
     }
     default:
@@ -167,9 +178,9 @@ function noteOf(ui: UiState, facts: FileFacts): SidebarModel['note'] {
   const file = ui.deepTarget ?? ''
   const ok = { button: '知道了', action: 'clearNote' }
   switch (ui.note) {
-    case 'done': return { text: `查完了：${file} 共查出 ${facts.kept(file)} 条发现。`, ...ok }
+    case 'done': return { text: `查完了：${file} 共查出 ${facts.kept(file)} 条问题。`, button: '去看看', action: 'seeFound' }
     case 'clean': return { text: `查完了：${file} 里没发现清单上的问题。`, ...ok }
-    case 'stopped': return { text: facts.recorded(file) ? `已停止。${file} 只查了一部分，标成「没查完」，已查到的发现留着。` : `已停止。${file} 这次还没查出结果，没有留下记录。`, ...ok }
+    case 'stopped': return { text: facts.recorded(file) ? `已停止。${file} 只查了一部分，标成「没查完」，已查到的问题留着。` : `已停止。${file} 这次还没查出结果，没有留下记录。`, ...ok }
     case 'ignored': return { text: '已忽略 1 条，不再显示，也不再扣分。记录存在项目里，同事拉代码后同样生效。', button: '撤销', action: 'undoIgnore' }
     default: return undefined
   }
@@ -217,9 +228,9 @@ function scopeOf(report: Report): ScopeModel {
     aside: `扫了 ${fmt(files)} 个文件${left ? `，没扫 ${fmt(left)} 个` : ''}`,
     lines: [
       `扫了 ${fmt(files)} 个文件，共 ${fmt(report.totals.lines)} 行${langs.length ? `：${kindsText(langs)}` : ''}。`,
-      deep === 0 ? '还没有深查过任何文件。体检只算健康分，不调 AI；「发现」和实现、防护、告警三项，要深查过的文件才有。'
+      deep === 0 ? '还没有深查过任何文件。体检只算健康分，不调 AI；「问题」和实现、防护、告警三项，要深查过的文件才有。'
         : deep >= files ? `这 ${fmt(files)} 个文件都深查过。`
-        : `其中 ${fmt(deep)} 个深查过。另外 ${fmt(files - deep)} 个只算了健康分，AI 没看过，所以不会有发现。`,
+        : `其中 ${fmt(deep)} 个深查过。另外 ${fmt(files - deep)} 个只算了健康分，AI 没看过，所以不会列出问题。`,
     ],
     groups: sc.skipped.map(g => ({
       reason: g.reason, text: skipText(g.reason, g.count, g.kinds), paths: g.paths,
@@ -245,14 +256,70 @@ function gitOf(g: GitCheck | null | undefined): GitModel | null {
   }
 }
 
+export function whoText(v: FirstSeenBy): string {
+  return v === 'system' ? '系统自动告警' : v === 'customer' ? '客户或下游' : '内部人员碰巧看到'
+}
+
+const PASS = 60
+const blankSlip = (): Slip => ({ project: '', when: '', cover: '', at: '', rows: ['健康', '实现', '防护', '告警'].map(label => ({ label, value: '待查', low: false })) })
+
+function whenText(iso: string): string {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  const two = (n: number) => String(n).padStart(2, '0')
+  return `${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`
+}
+
+function slipOf(report: Report): Slip {
+  const s = report.scores
+  const row = (label: string, v: number | null): SlipRow => ({ label, value: v === null ? '待查' : String(v), low: v !== null && v < PASS })
+  const total = s.total
+  const risky = s.capped.length > 0          // 还有高危没处理，分再高也不盖绿章
+  return {
+    project: report.root.split(/[\\/]/).filter(Boolean).at(-1) ?? '', when: whenText(report.generated_at), at: report.generated_at,
+    cover: s.coverage > 0 ? `深查过 ${Math.max(1, Math.round(s.coverage * 100))}%` : '还没深查过',
+    rows: [row('健康', s.health), ...LAYERS.map(l => row(LAYER_CN[l], s[l]))],
+    stamp: total === null ? { top: '健康', value: String(s.health), word: s.health_grade, tone: tone(s.health) }
+      : { top: '总分', value: String(total), word: total < PASS ? '不及格' : risky ? '有隐患' : total < 80 ? '及格' : '良好', tone: total < PASS ? 'err' : risky || total < 80 ? 'warn' : 'ok' },
+    missing: total === null ? '还没有总分。实现、防护、告警三项要深查过才有分数。' : undefined,
+  }
+}
+
+/** 标题常常是「毛病，后果」：医嘱里只说前半句，太长就截断。 */
+function brief(title: string): string {
+  const head = title.split(/[，。；,;]/)[0]
+  const text = head.length >= 4 ? head : title
+  return text.length > 24 ? `${text.slice(0, 24)}…` : text
+}
+
+const baseName = (path: string): string => path.slice(path.lastIndexOf('/') + 1)
+
+/** 现在最该干的一件事：还作数的高危问题 → 代码改过的高危问题要重查 → 最乱又没查过的文件 → 剩下的问题。 */
+function nextOf(report: Report, sorted: Finding[], ui: UiState): Next {
+  const free = ui.view !== 'deep'            // 正在深查时，不劝人再开一个
+  const see = (f: Finding): Btn => ({ label: '带我去看', action: 'pick', arg: f.fingerprint, primary: true })
+  const high = sorted.filter(f => f.severity === 'high')
+  const live = high.filter(f => f.status === 'active')
+  const top = live.find(f => f.first_seen_by === 'customer') ?? live[0]
+  if (top) return { text: `先治「${brief(top.title)}」。${top.first_seen_by === 'customer' ? '这毛病一发作，客户比你先知道。' : '这条是高危，别拖。'}`, button: see(top) }
+  if (high.length) {
+    const file = high[0].file
+    return { text: `${baseName(file)} 查完以后改过，上次的高危问题还在不在，得重查才知道。`, button: free ? { label: '重查它', action: 'askRecheck', arg: file, primary: true } : undefined }
+  }
+  const raw = report.hotspots.find(path => !report.files.find(f => f.path === path)?.deep)
+  if (raw) return { text: `先给 ${baseName(raw)} 做个深查。没查过的文件里数它最乱、改得最勤。`, button: free ? { label: '深查它', action: 'askDeep', arg: raw, primary: true } : undefined }
+  if (sorted.length) return { text: `没有高危了。剩下的小毛病，从「${brief(sorted[0].title)}」开始收拾。`, button: see(sorted[0]) }
+  return { text: '没什么大毛病，保持住。改完一批代码再来体检。' }
+}
+
 export function sortFindings(findings: Finding[]): Finding[] {
   return [...findings].sort((a, b) => SEV_ORDER[a.severity] - SEV_ORDER[b.severity] || a.file.localeCompare(b.file) || a.line - b.line)
 }
 
 export function buildSidebar(report: Report | null, ui: UiState, about?: About): SidebarModel {
   const hasResults = report !== null && RESULT_VIEWS.includes(ui.view)
-  // 「已忽略」和「体检范围」平时收着，点了才展开；别的几栏平时开着
-  const open = { first: !ui.collapsed.first, hot: !ui.collapsed.hot, git: !ui.collapsed.git, find: !ui.collapsed.find, gap: !ui.collapsed.gap, ign: ui.collapsed.ign === false, scope: ui.collapsed.scope === false }
+  // 「已忽略」和「体检范围」平时收着，点了才展开
+  const open = { gap: !ui.collapsed.gap, ign: ui.collapsed.ign === false, scope: ui.collapsed.scope === false }
   const facts: FileFacts = {
     kept: file => (report ? report.findings.filter(f => f.file === file).length : 0),
     recorded: file => !!report?.files.find(f => f.path === file)?.deep,
@@ -260,19 +327,11 @@ export function buildSidebar(report: Report | null, ui: UiState, about?: About):
   const base: SidebarModel = {
     view: ui.view, canScan: hasResults, hasResults, open, about,
     screen: report === null && ui.view === 'result' ? screenOf({ ...ui, view: 'empty' }) : screenOf(ui),
-    panel: panelOf(ui, facts),
-    total: null, cover: '0%', scores: [], first: [], hot: [], findings: [], findSummary: '', gaps: [], ignored: [], scope: null, git: null,
+    panel: panelOf(ui, facts), docked: ui.view !== 'confirm',
+    slip: ui.view === 'empty' || ui.view === 'scanning' ? blankSlip() : undefined,
+    tab: 'file', tabs: [], first: [], hot: [], findings: [], gaps: [], ignored: [], scope: null, git: null,
   }
   if (!hasResults || report === null) return base
-
-  const s = report.scores
-  const layerRow = (layer: typeof LAYERS[number]): ScoreRow => {
-    const v = s[layer]
-    return v === null
-      ? { label: LAYER_CN[layer], value: '未查', tag: '', width: 0, tone: 'dim' }
-      : { label: LAYER_CN[layer], value: String(v), tag: s.capped.includes(layer) ? '有高危' : '', width: v, tone: tone(v) }
-  }
-  const scores: ScoreRow[] = [{ label: '健康', value: String(s.health), tag: s.health_grade, width: s.health, tone: tone(s.health) }, ...LAYERS.map(layerRow)]
 
   const byPath = new Map(report.files.map(f => [f.path, f]))
   const row = (f: Finding): FindingRow => ({
@@ -280,10 +339,10 @@ export function buildSidebar(report: Report | null, ui: UiState, about?: About):
     stale: f.status === 'stale' ? `已过期，代码改过了${shortCommit(byPath.get(f.file)?.deep?.commit)}`
       : f.status === 'recheck' ? '原来那行代码找不到了，重查后才准'
       : byPath.get(f.file)?.deep?.status === 'partial' ? '这个文件没查完' : '',
-    on: ui.selected === f.fingerprint,
+    on: ui.selected === f.fingerprint, how: f.how, who: whoText(f.first_seen_by), fix: f.fix, example: f.case.trim(),
   })
   const sorted = sortFindings(report.findings)
-  const count = (sev: Severity) => sorted.filter(f => f.severity === sev).length
+  const customer = (f: Finding) => f.first_seen_by === 'customer'
 
   const hot: HotRow[] = report.hotspots.flatMap(path => {
     const f = byPath.get(path)
@@ -301,23 +360,27 @@ export function buildSidebar(report: Report | null, ui: UiState, about?: About):
     return { layer: LAYER_CN[layer], count: items.reduce((a, g) => a + g.count, 0), names: items.map(g => (g.count > 1 ? `${g.name} ×${g.count}` : g.name)).join('、') }
   }).filter(g => g.count > 0)
 
+  const git = gitOf(report.git)
+  const tabs: SidebarModel['tabs'] = [{ key: 'find', label: `问题 ${sorted.length}` }, { key: 'file', label: `文件 ${hot.length}` }]
+  if (git) tabs.push({ key: 'git', label: `分支 ${git.verdict}` })
+
   return {
     ...base,
     note: noteOf(ui, facts),
-    total: s.total === null ? null : String(s.total),
-    cover: `${Math.round(s.coverage * 100)}%`,
-    scores,
-    first: sorted.filter(f => f.first_seen_by === 'customer').map(row),
+    slip: slipOf(report),
+    next: nextOf(report, sorted, ui),
+    tab: tabs.some(t => t.key === ui.tab) ? ui.tab! : sorted.length && ui.view !== 'confirm' ? 'find' : 'file',
+    tabs,
+    first: sorted.filter(customer).map(row),
     hot,
-    findings: sorted.map(row),
-    findSummary: sorted.length ? `高 ${count('high')}　中 ${count('medium')}　低 ${count('low')}` : '',
+    findings: sorted.filter(f => !customer(f)).map(row),
     findEmpty: sorted.length ? undefined : report.files.some(f => f.deep) ? 'clean' : 'unchecked',
-    hotNote: !report.has_git ? '这个目录不是 git 仓库，看不到哪些文件常改，热点只按代码有多乱来排。'
-      : report.shallow ? '这是浅克隆，提交历史不全，没有算修改次数，热点只按代码有多乱来排。' : undefined,
+    hotNote: !report.has_git ? '这个目录不是 git 仓库，看不到哪些文件常改，这里只按代码有多乱来排。'
+      : report.shallow ? '这是浅克隆，提交历史不全，没有算修改次数，这里只按代码有多乱来排。' : undefined,
     findNote: report.dropped > 0 ? `AI 另外报了 ${report.dropped} 条，引用的代码在文件里对不上，没有采用。` : undefined,
     gaps,
     scope: scopeOf(report),
-    git: gitOf(report.git),
+    git,
     ignored: (report.ignored ?? []).map(i => ({ fp: i.fingerprint, title: i.title, where: `${i.file}:${i.line}`, reason: i.reason })),
   }
 }

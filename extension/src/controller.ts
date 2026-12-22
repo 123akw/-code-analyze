@@ -1,12 +1,14 @@
 // 侧边栏的全部行为：收到一个动作，调引擎，改界面状态，重新画。不碰 VS Code，宿主从外面给。
 import { renderSidebar } from './render'
 import { EngineMissing, PythonMissing, ReportUnreadable, type DeepEvent, type Doctor, type Estimate, type Finding, type Report } from './types'
-import { buildSidebar, type About, type UiState } from './viewModel'
+import { buildSidebar, type About, type Tab, type UiState } from './viewModel'
 
 /** 把 VS Code 相关的事隔在外面，测试里用假的。 */
 export interface Host {
   post(html: string): void
   openAt(file: string, line: number): Promise<boolean>
+  /** 只是打开文件，不动人原来的光标位置。 */
+  openFile(file: string): Promise<boolean>
   showHover(): void
   setFindings(findings: Finding[]): void
   info(msg: string): void
@@ -39,7 +41,8 @@ export interface EngineLike {
   lastError: string
 }
 
-const SECTIONS = ['scope', 'first', 'hot', 'find', 'gap', 'ign']
+const SECTIONS = ['scope', 'gap', 'ign']
+const TABS: Tab[] = ['find', 'file', 'git']
 const CLOSED_AT_FIRST = ['ign', 'scope']          // 平时收着的栏
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 
@@ -60,6 +63,10 @@ export class Controller {
     stopDeep: () => this.stopDeep(),
     cancelDeep: () => this.cancelDeep(),
     pick: arg => this.pick(arg),
+    fold: () => { this.ui.selected = undefined; this.render() },
+    openFile: arg => this.openFile(arg),
+    tab: arg => { if (TABS.includes(arg as Tab)) { this.ui.tab = arg as Tab; this.render() } },
+    seeFound: () => { this.ui.tab = 'find'; this.ui.note = undefined; this.render() },
     toggle: arg => this.toggle(arg),
     clearNote: () => { this.ui.note = undefined; this.lastIgnored = undefined; this.render() },
     ignore: arg => this.ignore(arg),
@@ -117,7 +124,7 @@ export class Controller {
 
   private async start(): Promise<void> {
     if (this.run) return
-    this.ui = { view: 'empty', collapsed: this.ui.collapsed }
+    this.ui = { view: 'empty', tab: this.ui.tab, collapsed: this.ui.collapsed }
     try {
       await this.engine.doctor()
     } catch (e) {
@@ -144,7 +151,7 @@ export class Controller {
   private async scan(): Promise<boolean> {
     if (this.busy()) return false
     const before = this.ui
-    this.ui = { view: 'scanning', collapsed: before.collapsed, selected: before.selected }
+    this.ui = { view: 'scanning', tab: before.tab, collapsed: before.collapsed, selected: before.selected }
     this.render()
     try {
       this.setReport(await this.engine.scan())
@@ -170,7 +177,7 @@ export class Controller {
     if (!this.report && !(await this.scan())) return
     try {
       const doctor = await this.engine.doctor()
-      const base: UiState = { view: 'noai', deepTarget: target, force, collapsed: this.ui.collapsed, selected: this.ui.selected }
+      const base: UiState = { view: 'noai', tab: 'file', deepTarget: target, force, collapsed: this.ui.collapsed, selected: this.ui.selected }
       if (doctor.selected === null) {
         this.ui = base
       } else {
@@ -218,7 +225,7 @@ export class Controller {
       this.setReport(await this.engine.readReport())
     } catch { /* 读不了就先用手上的结果，下面照常收尾 */ }
     const said = this.engine.lastError.trim().slice(-600) || undefined
-    const keep = { deepTarget: target, force: this.ui.force, collapsed: this.ui.collapsed, selected: this.ui.selected }
+    const keep = { deepTarget: target, force: this.ui.force, tab: this.ui.tab, collapsed: this.ui.collapsed, selected: this.ui.selected }
     if (code === 0) {
       const count = this.report ? this.report.findings.filter(f => f.file === target).length : 0
       this.ui = { ...keep, view: 'result', note: count > 0 ? 'done' : 'clean' }
@@ -243,7 +250,7 @@ export class Controller {
 
   private cancelDeep(): void {
     if (this.run || !['confirm', 'noai', 'broken'].includes(this.ui.view)) return
-    this.ui = { view: this.report ? 'result' : 'empty', collapsed: this.ui.collapsed, selected: this.ui.selected }
+    this.ui = { view: this.report ? 'result' : 'empty', tab: this.ui.tab, collapsed: this.ui.collapsed, selected: this.ui.selected }
     this.render()
   }
 
@@ -251,9 +258,15 @@ export class Controller {
     const f = this.report?.findings.find(x => x.fingerprint === fingerprint)
     if (!f) return
     this.ui.selected = f.fingerprint
+    this.ui.tab = 'find'
     this.render()
     if (await this.host.openAt(f.file, this.host.liveLine(f.fingerprint, f.line))) this.host.showHover()
     else this.host.info('这个位置已经找不到了，重新体检后再看')
+  }
+
+  private async openFile(file?: string): Promise<void> {
+    if (!file || !this.report?.files.some(f => f.path === file)) return
+    if (!(await this.host.openFile(file))) this.host.info(`${file} 打不开，可能已经删掉或改名了。重新体检后再看`)
   }
 
   private toggle(key?: string): void {

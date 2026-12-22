@@ -6,9 +6,9 @@ import { buildSidebar } from '../src/viewModel'
 import { clone, mock } from './helpers'
 
 const base: GitCheck = { verdict: '清爽', say: '分支清清爽爽。', main: 'main', branches: 6, commits: 100, shallow: false, notes: [] }
-const page = (git: GitCheck | null | undefined, collapsed = {}) => {
+const page = (git: GitCheck | null | undefined) => {
   const r = clone(mock); r.git = git
-  return renderSidebar(buildSidebar(r, { view: 'result', collapsed }))
+  return renderSidebar(buildSidebar(r, { view: 'result', tab: 'git', collapsed: {} }))
 }
 const merged = { id: 'merged', say: '活儿早干完了，人还在工位上坐着。', fact: '至少 40 个分支已经并进主线，还留着。', tip: '内容都在主线里了，可以删。', count: 40, names: ['done/<b>x</b>'] }
 
@@ -28,12 +28,11 @@ describe('分支和提交', () => {
     expect(page({ ...base, branches: 0 })).toContain('只有一条主线')
   })
   it('no section outside git, or when an older version wrote the result', () => {
-    expect(page(null)).not.toContain('分支和提交'); expect(page(undefined)).not.toContain('分支和提交')
+    expect(page(null)).not.toContain('data-arg="git"'); expect(page(undefined)).not.toContain('data-arg="git"')
   })
   it('says why there is nothing to say', () => {
     expect(page({ ...base, verdict: '没量出来' })).toContain('不影响代码体检')
     expect(page({ ...base, verdict: '先不点评' })).toContain('还小')
     expect(page({ ...base, verdict: '历史不全' })).toContain('浅克隆')
   })
-  it('can be folded', () => { expect(page(base, { git: true })).not.toContain('分支清清爽爽。') })
 })

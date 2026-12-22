@@ -43,10 +43,11 @@ describe('体检范围：一眼看到扫了几个、没扫几个', () => {
     expect(m.scope?.groups).toEqual([])
   })
 
-  it('sits right under the scores, before every other section', () => {
-    const page = html(small({ skipped: [unsupported] }))
-    expect(page.indexOf('data-arg="scope"')).toBeLessThan(page.indexOf('data-arg="hot"'))
-    expect(page.indexOf('data-arg="scope"')).toBeGreaterThan(page.indexOf('class="scores"'))
+  it('is always at hand below the tabs, whichever one is open', () => {
+    for (const tab of ['find', 'file'] as const) {
+      const page = html(small({ skipped: [unsupported] }), { tab })
+      expect(page.indexOf('data-arg="scope"')).toBeGreaterThan(page.indexOf('class="tabs"')); expect(page).toContain('没扫 24 个')
+    }
   })
 
   it('opens and closes like the other sections', async () => {
@@ -69,11 +70,11 @@ describe('体检范围：展开后说清楚', () => {
 
   it('scanning is not deep checking: says how many the AI never read', () => {
     expect(buildSidebar(small(), ui(opened)).scope?.lines[1])
-      .toBe('还没有深查过任何文件。体检只算健康分，不调 AI；「发现」和实现、防护、告警三项，要深查过的文件才有。')
+      .toBe('还没有深查过任何文件。体检只算健康分，不调 AI；「问题」和实现、防护、告警三项，要深查过的文件才有。')
     const r = small()
     r.files[0].deep = clone(mock).files.find(f => f.deep)!.deep
     expect(buildSidebar(r, ui(opened)).scope?.lines[1])
-      .toBe('其中 1 个深查过。另外 2 个只算了健康分，AI 没看过，所以不会有发现。')
+      .toBe('其中 1 个深查过。另外 2 个只算了健康分，AI 没看过，所以不会列出问题。')
     r.files.forEach(f => { f.deep = r.files[0].deep })
     expect(buildSidebar(r, ui(opened)).scope?.lines[1]).toBe('这 3 个文件都深查过。')
   })

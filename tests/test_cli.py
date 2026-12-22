@@ -182,7 +182,7 @@ def test_estimate_prints_json(sample_repo, tmp_path, use_backend):
 
 def test_key_not_in_any_output(sample_repo, tmp_path):
     env = {"PATH": "", "CODE_ANALYZE_BACKEND": "api", "CODE_ANALYZE_API_BASE_URL": "http://127.0.0.1:9/v1",
-           "CODE_ANALYZE_MODEL": "m", "CODE_ANALYZE_API_KEY": "sk-secret"}
+           "CODE_ANALYZE_MODEL": "m", "CODE_ANALYZE_API_KEY": "sk-secret", "no_proxy": "127.0.0.1"}      # 不绕过的话，本机代理会回 502，白等几次重试
     r = run_cli("deep", "a.py", "--json-events", root=sample_repo, state=tmp_path, env=env)
     assert r.code == 4 and "sk-secret" not in r.stdout + r.stderr + all_text_under(tmp_path)
 

@@ -90,6 +90,8 @@ export class FakeHost implements Host {
   unsavedFiles = new Set<string>()
   post(html: string) { this.htmls.push(html) }
   async openAt(file: string, line: number) { this.calls.push(['openAt', file, line]); return this.openAtResult }
+  opened: string[] = []
+  async openFile(file: string) { if (this.openAtResult) this.opened.push(file); return this.openAtResult }
   showHover() { this.calls.push(['showHover']) }
   setFindings(findings: Finding[]) { this.findingsSet.push(findings) }
   info(msg: string) { this.infos.push(msg) }
