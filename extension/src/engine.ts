@@ -3,6 +3,10 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { EngineFailed, EngineMissing, ReportUnreadable, type DeepEvent, type Doctor, type Estimate, type Launch, type Report } from './types'
 
+/** 最多等多久。quickMs：自检；workMs：体检、估算、忽略这些要读整个项目的；stopMs：叫停以后多久还不退就强制结束。 */
+interface Limits { quickMs: number; workMs: number; stopMs: number }
+const LIMITS: Limits = { quickMs: 60_000, workMs: 15 * 60_000, stopMs: 15_000 }
+
 interface Result { code: number; stdout: string; stderr: string }
 
 /** 调引擎的唯一入口。参数一律用数组传，不拼成一条命令；密钥只走环境变量。 */
@@ -11,27 +15,42 @@ export class Engine {
     private readonly launch: Launch,
     private readonly root: string,
     private readonly backendEnv: () => Promise<Record<string, string>>,
-  ) {}
+    limits: Partial<Limits> = {},
+  ) { this.limits = { ...LIMITS, ...limits } }
 
-  private async start(args: string[], withBackend: boolean) {
-    const env = { ...process.env, ...this.launch.env, ...(withBackend ? await this.backendEnv() : {}) }
+  private readonly limits: Limits
+
+  private async envFor(withBackend: boolean) {
+    return { ...process.env, ...this.launch.env, ...(withBackend ? await this.backendEnv() : {}) }
+  }
+
+  private start(args: string[], env: NodeJS.ProcessEnv) {
     return spawn(this.launch.command, [...this.launch.args, ...args], { cwd: this.launch.cwd, env, windowsHide: true })
   }
 
-  private async run(args: string[], withBackend = false): Promise<Result> {
-    const child = await this.start(args, withBackend)
+  private async run(args: string[], withBackend: boolean, limitMs: number): Promise<Result> {
+    const env = await this.envFor(withBackend)
     return new Promise((resolve, reject) => {
+      const child = this.start(args, env)
       const out: Buffer[] = []
       const err: Buffer[] = []
+      // 动作是一个接一个排队做的：这里不设上限，一次卡住整个侧边栏就再也点不动了
+      const timer = setTimeout(() => {
+        child.kill('SIGKILL')
+        reject(new EngineFailed(`超过 ${Math.max(1, Math.round(limitMs / 60_000))} 分钟没有跑完，已经停掉`, -1))
+      }, limitMs)
       child.stdout.on('data', d => out.push(d))
       child.stderr.on('data', d => err.push(d))
-      child.on('error', e => reject(new EngineMissing(`引擎启动不了：${e.message}`)))
-      child.on('close', code => resolve({ code: code ?? -1, stdout: Buffer.concat(out).toString('utf8'), stderr: Buffer.concat(err).toString('utf8') }))
+      child.on('error', e => { clearTimeout(timer); reject(new EngineMissing(`引擎启动不了：${e.message}`)) })
+      child.on('close', code => {
+        clearTimeout(timer)
+        resolve({ code: code ?? -1, stdout: Buffer.concat(out).toString('utf8'), stderr: Buffer.concat(err).toString('utf8') })
+      })
     })
   }
 
   private async ok(args: string[], withBackend = false): Promise<string> {
-    const r = await this.run(args, withBackend)
+    const r = await this.run(args, withBackend, this.limits.workMs)
     if (r.code !== 0) throw new EngineFailed(r.stderr.trim() || r.stdout.trim() || `引擎退出码 ${r.code}`, r.code)
     return r.stdout
   }
@@ -44,9 +63,9 @@ export class Engine {
   async doctor(): Promise<Doctor> {
     let r: Result
     try {
-      r = await this.run(['doctor', '--json', '--root', this.root], true)
+      r = await this.run(['doctor', '--json', '--root', this.root], true, this.limits.quickMs)
     } catch (e) {
-      throw e instanceof EngineMissing ? e : new EngineMissing(String(e))
+      throw e instanceof EngineMissing ? e : new EngineMissing((e as Error).message ?? String(e))
     }
     try {
       if (r.code !== 0) throw new Error(r.stderr)
@@ -76,10 +95,18 @@ export class Engine {
   deep(target: string, onEvent: (e: DeepEvent) => void, force = false): { done: Promise<number>; stop(): void } {
     let child: ReturnType<typeof spawn> | undefined
     let stopped = false
+    let killer: ReturnType<typeof setTimeout> | undefined
+    const halt = () => {          // 先请它收尾；到时间还不退就强制结束，不能让「正在停止」一直挂着
+      const running = child
+      if (!running) return
+      running.kill('SIGTERM')
+      killer ??= setTimeout(() => running.kill('SIGKILL'), this.limits.stopMs)
+    }
     this.lastError = ''          // 上一次深查说的话不带到这一次
     const done = (async () => {
-      child = await this.start(['deep', '--json-events', ...(force ? ['--force'] : []), '--root', this.root, '--', target], true)
-      if (stopped) child.kill('SIGTERM')
+      const env = await this.envFor(true)
+      child = this.start(['deep', '--json-events', ...(force ? ['--force'] : []), '--root', this.root, '--', target], env)
+      if (stopped) halt()
       const running = child
       return new Promise<number>(resolve => {
         let buffer = ''
@@ -97,12 +124,13 @@ export class Engine {
           buffer = lines.pop() ?? ''
           lines.forEach(feed)
         })
-        running.stderr!.on('data', (d: Buffer) => { this.lastError = (this.lastError + d.toString('utf8')).slice(-2000) })
+        running.stderr!.setEncoding('utf8')           // 一个汉字可能被切在两段里，让它自己拼
+        running.stderr!.on('data', (text: string) => { this.lastError = (this.lastError + text).slice(-2000) })
         running.on('error', () => resolve(-1))
-        running.on('close', code => { feed(buffer); resolve(code ?? -1) })
+        running.on('close', code => { clearTimeout(killer); feed(buffer); resolve(code ?? -1) })
       })
     })()
-    return { done, stop: () => { stopped = true; child?.kill('SIGTERM') } }
+    return { done, stop: () => { stopped = true; halt() } }
   }
 
   /** 最近一次深查在标准错误里说的话（引擎的报错是中文的，可以直接给人看）。 */

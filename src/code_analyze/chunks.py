@@ -42,11 +42,11 @@ def make_chunks(sf: SourceFile, funcs: tuple[Func, ...], max_lines: int) -> list
             for a, b in _ranges(len(lines), funcs, max(1, max_lines))]
 
 
-def estimate(chunks: list[Chunk], cached: set[str]) -> dict:
-    todo = sum(c.end - c.start + 1 for c in chunks if c.digest not in cached)
+def estimate(chunks: list[Chunk], cached: set[Chunk]) -> dict:
+    todo = sum(c.end - c.start + 1 for c in chunks if c not in cached)
     return {
         "lines": sum(c.end - c.start + 1 for c in chunks),
         "chunks": len(chunks),
-        "cached_chunks": sum(c.digest in cached for c in chunks),
+        "cached_chunks": sum(c in cached for c in chunks),
         "minutes": math.ceil(todo / LINES_PER_MINUTE),
     }

@@ -25,7 +25,7 @@ export interface FindingRow { fp: string; sev: string; tone: Tone; title: string
 export interface HotRow { path: string; lines: string; churn: string | null; health: string; grade: string; tone: Tone; status: string; by: string; button: string; action: string; why: string[] }
 export interface GapRow { layer: string; count: number; names: string }
 export interface IgnoredItem { fp: string; title: string; where: string; reason: string }
-export interface ScopeGroup { text: string; paths: string[]; more: string }
+export interface ScopeGroup { reason: SkipReason; text: string; paths: string[]; more: string }
 /** 体检扫了哪些、没扫哪些。aside 写在栏目标题上，收起时也看得到。 */
 export interface ScopeModel { aside: string; lines: string[]; groups: ScopeGroup[]; tail: string[] }
 /** 没有结果可看时占满整个侧边栏的说明。 */
@@ -152,7 +152,7 @@ function panelOf(ui: UiState, facts: FileFacts): Panel | undefined {
       const why = (ui.detail ?? '深查没有跑完').replace(/[。.\s]+$/, '')
       return { border: 'err', title: '深查中断了',
         lines: [facts.recorded(file) ? `${why}。${kept > 0 ? `已经查到的 ${kept} 条发现留着，` : ''}${file} 标成「没查完」。` : `${why}。${file} 这次没有查出结果。`],
-        buttons: [{ label: '接着查', action: 'confirmDeep', primary: true }, { label: '先这样', action: 'cancelDeep' }] }
+        buttons: [{ label: '接着查', action: 'confirmDeep', primary: true }, { label: '换一个 AI', action: 'chooseAI' }, { label: '先这样', action: 'cancelDeep' }] }
     }
     default:
       return undefined
@@ -208,7 +208,7 @@ function scopeOf(report: Report): ScopeModel {
   const left = sc.skipped.reduce((a, g) => a + g.count, 0)
   const tail: string[] = []
   if (sc.other > 0) tail.push(`另有 ${fmt(sc.other)} 个文件不是代码（图片、文档、数据、配置等），不在体检范围内。`)
-  if (sc.dirs.length) tail.push(`这里不是 git 仓库，这些目录整个没看：${sc.dirs.join('、')}。`)
+  if (sc.dirs.length) tail.push(`${report.has_git ? '这些目录是套在里面的别的 git 仓库（子模块），要单独打开来体检' : '这里不是 git 仓库，这些目录整个没看'}：${sc.dirs.join('、')}。`)
   return {
     aside: `扫了 ${fmt(files)} 个文件${left ? `，没扫 ${fmt(left)} 个` : ''}`,
     lines: [
@@ -218,7 +218,7 @@ function scopeOf(report: Report): ScopeModel {
         : `其中 ${fmt(deep)} 个深查过。另外 ${fmt(files - deep)} 个只算了健康分，AI 没看过，所以不会有发现。`,
     ],
     groups: sc.skipped.map(g => ({
-      text: skipText(g.reason, g.count, g.kinds), paths: g.paths,
+      reason: g.reason, text: skipText(g.reason, g.count, g.kinds), paths: g.paths,
       more: g.count > g.paths.length ? `还有 ${fmt(g.count - g.paths.length)} 个没列出` : '',
     })),
     tail,

@@ -59,7 +59,7 @@ function results(m: SidebarModel): string {
   const sc = m.scope
   const scope = sc
     ? section('scope', m.open.scope, '体检范围', '', sc.aside, `<div class="scope">${sc.lines.map(l => p(l)).join('')}${sc.groups.map(g =>
-        `<div>${p(g.text)}${g.paths.length ? `<details class="why"><summary>看是哪些文件</summary><ul>${g.paths.map(f => `<li class="mono">${esc(f)}</li>`).join('')}`
+        `<div>${p(g.text)}${g.paths.length ? `<details class="why" data-keep="scope:${esc(g.reason)}"><summary>看是哪些文件</summary><ul>${g.paths.map(f => `<li class="mono">${esc(f)}</li>`).join('')}`
         + `${g.more ? `<li>${esc(g.more)}</li>` : ''}</ul></details>` : ''}</div>`).join('')}${sc.tail.map(l => p(l, 'dim')).join('')}</div>`)
     : ''
 
@@ -71,7 +71,7 @@ function results(m: SidebarModel): string {
     `<div class="hot"><div class="col"><span class="mono">${esc(h.path)}</span><span class="meta"><span>${esc(h.lines)} 行</span>`
     + `${h.churn === null ? '' : `<span>近 90 天改 ${esc(h.churn)} 次</span>`}<span class="tone-${h.tone}">健康 ${esc(h.health)} ${esc(h.grade)}</span>`
     + `${h.status ? `<span>${esc(h.status)}</span>` : ''}${h.by ? `<span>由 ${esc(h.by)} 查</span>` : ''}</span>`
-    + `${h.why.length ? `<details class="why"><summary>为什么是这个分</summary><ul>${h.why.map(w => `<li>${esc(w)}</li>`).join('')}</ul></details>` : ''}</div>`
+    + `${h.why.length ? `<details class="why" data-keep="hot:${esc(h.path)}"><summary>为什么是这个分</summary><ul>${h.why.map(w => `<li>${esc(w)}</li>`).join('')}</ul></details>` : ''}</div>`
     + `<button class="sub" data-action="${esc(h.action)}" data-arg="${esc(h.path)}">${esc(h.button)}</button></div>`).join('')
   const hot = section('hot', m.open.hot, '热点', '', '又乱又常改的文件，最该先看',
     `<div>${m.hotNote ? p(m.hotNote, 'dim pad') : ''}${hotRows || p('没有健康分低的文件。想深查某个文件，在资源管理器里右键它，选「代码体检：深查这个文件」。', 'dim pad')}</div>`)

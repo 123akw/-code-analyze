@@ -65,7 +65,7 @@ export interface Scope {
   scanned: number
   other: number                      // 不是代码的文件：图片、文档、数据、配置
   skipped: { reason: SkipReason; count: number; kinds: { kind: string; count: number }[]; paths: string[] }[]
-  dirs: string[]                     // 没有 git 时整个没看的目录
+  dirs: string[]                     // 整个没看的目录：没有 git 时是依赖和产物目录，有 git 时是套在里面的别的仓库
 }
 
 export interface Report {

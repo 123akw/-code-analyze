@@ -86,7 +86,7 @@ def cmd_deep(args, root: Path, state_dir: Path, cfg) -> int:
         chunks = [c for sf in files for c in make_chunks(sf, measure_file(sf), cfg.chunk_max_lines)]
         cached = set()
         if backend is not None and not args.force:
-            cached = store.cached_digests(chunks, checklist_version(items), backend.id, declarations_of(cfg))
+            cached = store.cached_chunks(chunks, checklist_version(items), backend.id, declarations_of(cfg))
         _say(json.dumps({**estimate(chunks, cached), "backend": backend.id if backend else None}, ensure_ascii=False))
         return OK
 
@@ -116,6 +116,7 @@ def cmd_deep(args, root: Path, state_dir: Path, cfg) -> int:
         results = run_deep(root, files, backend=backend, items=items, cfg=cfg, store=store, force=args.force,
                            on_event=on_event, should_stop=lambda: stop["asked"])
     except BackendError as e:
+        _rescan(root, state_dir, cfg)       # 前面已经查完的文件要算进结果
         raise Fail(NO_BACKEND, str(e)) from None
     finally:
         for sig, handler in previous.items():
@@ -229,6 +230,9 @@ def main(argv: list[str] | None = None) -> int:
     except Fail as e:
         print(str(e), file=sys.stderr, flush=True)
         return e.code
+    except OSError as e:
+        print(f"读写文件出错：{e.strerror or e}" + (f"（{e.filename}）" if e.filename else ""), file=sys.stderr, flush=True)
+        return BAD_INPUT
 
 
 if __name__ == "__main__":

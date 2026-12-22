@@ -74,8 +74,11 @@ export class Updater {
   /** 已经装好、还没重启生效的版本。 */
   installed: string | undefined
   private busy = false
+  /** 这个窗口打开时就记着「已经装好」的版本。打开的是新窗口，跑的却还是旧版，说明那次其实没装上，不能再拿它说「重新加载就好」。 */
+  private notTaken: unknown
 
   constructor(private readonly d: UpdateDeps) {
+    this.notTaken = d.get('installed')
     this.recall()
   }
 
@@ -85,7 +88,7 @@ export class Updater {
       const v = this.d.get(key)
       return typeof v === 'string' && isNewer(v, this.d.current) ? v : undefined
     }
-    this.installed = newer('installed')
+    this.installed = this.d.get('installed') === this.notTaken ? undefined : newer('installed')
     this.available = this.installed ? undefined : newer('found')
   }
 
@@ -174,6 +177,7 @@ export class Updater {
     if (createHash('sha256').update(bytes).digest('hex') !== sum) throw new Error('下载的安装包和发布的不一致')
     if (bytes[0] !== 0x50 || bytes[1] !== 0x4b) throw new Error('下载到的不是安装包')
     await this.d.install(await this.d.save(bytes, `code-analyze-${got.version}.vsix`))
+    this.notTaken = undefined
     this.installed = got.version
     this.available = undefined
     await this.d.set('installed', got.version)

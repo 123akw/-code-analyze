@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import subprocess
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -12,6 +11,7 @@ import lizard
 
 from code_analyze.config import Config
 from code_analyze.files import SourceFile, read_text
+from code_analyze.gitio import git_output
 
 _CACHE_VERSION = 1
 
@@ -83,20 +83,13 @@ def duplicate_ratios(files: list[SourceFile], window: int = 6) -> dict[str, floa
 
 def is_shallow(root: Path) -> bool:
     """浅克隆：提交历史不全，数出来的修改次数不可信。"""
-    try:
-        r = subprocess.run(["git", "-C", str(root), "rev-parse", "--is-shallow-repository"], capture_output=True, timeout=30)
-    except (OSError, subprocess.TimeoutExpired):
-        return False
-    return r.returncode == 0 and r.stdout.strip() == b"true"
+    return (git_output(root, "rev-parse", "--is-shallow-repository") or b"").strip() == b"true"
 
 
 def _head_time(root: Path) -> int | None:
     """最后一次提交的时间（秒）。"""
-    try:
-        r = subprocess.run(["git", "-C", str(root), "log", "-1", "--format=%ct"], capture_output=True, timeout=30)
-        return int(r.stdout.strip()) if r.returncode == 0 else None
-    except (OSError, subprocess.TimeoutExpired, ValueError):
-        return None
+    out = (git_output(root, "log", "-1", "--format=%ct") or b"").strip()
+    return int(out) if out.isdigit() else None
 
 
 def churn_counts(root: Path, days: int) -> dict[str, int] | None:
@@ -107,14 +100,10 @@ def churn_counts(root: Path, days: int) -> dict[str, int] | None:
     if head is None:
         return None
     since = datetime.fromtimestamp(head - days * 86400, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    cmd = ["git", "-C", str(root), "-c", "core.quotepath=false", "log", "--relative", f"--since={since}", "--name-only", "--format="]
-    try:
-        r = subprocess.run(cmd, capture_output=True, timeout=120)
-    except (OSError, subprocess.TimeoutExpired):
+    out = git_output(root, "log", "--relative", f"--since={since}", "--name-only", "--format=", timeout=120)
+    if out is None:
         return None
-    if r.returncode != 0:
-        return None
-    return dict(Counter(line for line in r.stdout.decode("utf-8", errors="replace").split("\n") if line))
+    return dict(Counter(line for line in out.decode("utf-8", errors="replace").split("\n") if line))
 
 
 def _read_cache(cache_file: Path | None) -> dict[str, list]:

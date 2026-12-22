@@ -81,7 +81,7 @@ describe('体检范围：展开后说清楚', () => {
   it('unsupported kinds: count, kinds, and which files', () => {
     const m = buildSidebar(small({ seen: 27, skipped: [unsupported] }), ui(opened))
     expect(m.scope?.groups).toEqual([{
-      text: '没扫 24 个代码文件：.sh 15 个、.html 9 个。这些类型还不支持，体检和深查都不看它们。',
+      reason: 'unsupported', text: '没扫 24 个代码文件：.sh 15 个、.html 9 个。这些类型还不支持，体检和深查都不看它们。',
       paths: ['deploy/run.sh', 'site/<b>.html'], more: '还有 22 个没列出',
     }])
   })
@@ -105,7 +105,7 @@ describe('体检范围：展开后说清楚', () => {
   })
 
   it('non-code files and folders left out wholesale are mentioned last', () => {
-    const m = buildSidebar(small({ seen: 31, other: 28, dirs: ['node_modules', 'sub/venv'] }), ui(opened))
+    const m = buildSidebar({ ...small({ seen: 31, other: 28, dirs: ['node_modules', 'sub/venv'] }), has_git: false }, ui(opened))
     expect(m.scope?.tail).toEqual([
       '另有 28 个文件不是代码（图片、文档、数据、配置等），不在体检范围内。',
       '这里不是 git 仓库，这些目录整个没看：node_modules、sub/venv。',

@@ -5,15 +5,15 @@ import http.client
 import json
 import os
 import socket
-import subprocess
 import time
 import urllib.error
 import urllib.request
 from pathlib import Path
 from urllib.parse import urlparse
 
-from code_analyze.backend import BackendError, extract_json
-from code_analyze.files import _git_paths, _glob_re, language_of
+from code_analyze.backend import BackendError, extract_json, interruptible
+from code_analyze.files import _glob_re, language_of
+from code_analyze.gitio import run_git, tracked_paths
 
 __all__ = ["ApiBackend", "extract_json", "tool_read_file", "tool_search"]
 
@@ -21,6 +21,9 @@ MAX_READ_LINES = 400
 MAX_HITS = 50
 MAX_SEARCH_BYTES = 1_000_000
 MAX_LINE_CHARS = 500
+BUSY = (429, 502, 503, 504)     # 接口忙或者临时不可用：等一下再试
+TRIES = 3
+RETRY_WAIT_S = 3
 # 看名字就像放密钥的文件：不读、不搜，不管 git 有没有忽略它
 SECRET_NAMES = ("*.pem", "*.key", "*.p12", "*.pfx", "*.jks", "*.keystore", "id_rsa*", "id_dsa*", "id_ecdsa*", "id_ed25519*", "*.env", "env.*")
 SECRET_WORDS = ("secret", "credential", "password", "passwd", "apikey", "api_key", "private_key")
@@ -64,11 +67,8 @@ def _looks_secret(rel: str) -> bool:
 
 
 def _git_ignored(root: Path, rel: str) -> bool:
-    try:
-        r = subprocess.run(["git", "-C", str(root), "check-ignore", "-q", "--", rel], capture_output=True, timeout=30)
-    except (OSError, subprocess.TimeoutExpired):
-        return False
-    return r.returncode == 0
+    r = run_git(root, "check-ignore", "-q", "--", rel)
+    return r is not None and r.returncode == 0
 
 
 def tool_read_file(root: Path, path: str, start: int = 1, end: int | None = None) -> str:
@@ -116,7 +116,7 @@ def tool_search(root: Path, pattern: str, glob: str = "**/*") -> str:
         return "要搜什么？给一个词"
     want = _glob_re(str(glob or "**/*"))
     real_root = Path(root).resolve()
-    paths = _git_paths(real_root)            # 只搜 git 没忽略的文件；不是 git 仓库时整个目录都算
+    paths = tracked_paths(real_root)            # 只搜 git 没忽略的文件；不是 git 仓库时整个目录都算
     if paths is None:
         paths = []
         for base, dirs, names in os.walk(real_root):
@@ -149,6 +149,10 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None      # 不跟着跳转，免得把密钥带到别的地址
 
 
+class _Busy(BackendError):
+    pass
+
+
 class ApiBackend:
     def __init__(self, base_url: str, model: str, api_key: str, max_turns: int = 12):
         self.base_url = (base_url or "").strip().rstrip("/")
@@ -178,7 +182,8 @@ class ApiBackend:
                 raise BackendError("failed", f"接口拒绝了密钥（{self.host} 返回 {e.code}）") from None
             if 300 <= e.code < 400:
                 raise BackendError("failed", f"{self.host} 要跳转到别的地址，请直接填最终的接口地址") from None
-            raise BackendError("failed", f"接口出错：{self.host} 返回 {e.code}") from None
+            kind = _Busy if e.code in BUSY else BackendError
+            raise kind("failed", f"接口出错：{self.host} 返回 {e.code}{self._said(e)}") from None
         except (socket.timeout, TimeoutError):
             raise BackendError("timeout", f"接口 {self.host} 超时没有回应") from None
         except urllib.error.URLError as e:
@@ -189,6 +194,29 @@ class ApiBackend:
             raise BackendError("bad_output", f"接口 {self.host} 返回的不是 JSON") from None
         except (OSError, http.client.HTTPException):
             raise BackendError("failed", f"和接口 {self.host} 的连接中途断了") from None
+
+    def _said(self, e: urllib.error.HTTPError) -> str:
+        """接口自己说的原因，截短；万一里面带着密钥就抹掉。"""
+        try:
+            error = json.loads(e.read(20_000).decode("utf-8", errors="replace")).get("error")
+        except (ValueError, OSError, AttributeError, http.client.HTTPException):
+            return ""
+        text = error.get("message") if isinstance(error, dict) else error
+        return f"：{text.replace(self._key, '***')[:200]}" if isinstance(text, str) and text else ""
+
+    def _ask(self, payload: dict, deadline: float, timeout_s: int) -> dict:
+        for left in range(TRIES - 1, -1, -1):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise BackendError("timeout", f"接口 {self.host} 超过 {timeout_s} 秒没有查完")
+            try:
+                return self._post(payload, remaining)
+            except _Busy:
+                wait = RETRY_WAIT_S * (TRIES - left)
+                if not left or wait >= deadline - time.monotonic():      # 等不起了就把接口说的原因报出去，不改说成超时
+                    raise
+                time.sleep(wait)
+        raise AssertionError("到不了这里")
 
     def _run_tool(self, root: Path, call: dict) -> str:
         fn = call.get("function") or {}
@@ -205,6 +233,8 @@ class ApiBackend:
             if name == "read_file":
                 return tool_read_file(root, args.get("path", ""), args.get("start", 1), args.get("end"))
             return tool_search(root, args.get("pattern", ""), args.get("glob") or "**/*")
+        except BackendError:        # 被叫停
+            raise
         except Exception:
             return "这次工具调用没有成功，换个参数再试"
 
@@ -213,14 +243,15 @@ class ApiBackend:
             raise BackendError("failed", "接口地址要以 http:// 或 https:// 开头")
         if not self.available():
             raise BackendError("not_found", "接口还没配好：地址、模型名、密钥缺一不可")
+        with interruptible():
+            return self._converse(prompt, schema, Path(cwd), timeout_s)
+
+    def _converse(self, prompt: str, schema: dict, root: Path, timeout_s: int) -> dict:
         deadline = time.monotonic() + timeout_s
         ask = prompt + "\n\n最后只输出一个 JSON 对象，不要别的文字，结构必须符合：\n" + json.dumps(schema, ensure_ascii=False)
         messages: list[dict] = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": ask}]
         for _ in range(self.max_turns):
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise BackendError("timeout", f"接口 {self.host} 超过 {timeout_s} 秒没有查完")
-            data = self._post({"model": self.model, "messages": messages, "tools": TOOLS}, remaining)
+            data = self._ask({"model": self.model, "messages": messages, "tools": TOOLS}, deadline, timeout_s)
             try:
                 message = data["choices"][0]["message"]
                 calls = message.get("tool_calls") or []
@@ -231,5 +262,5 @@ class ApiBackend:
             messages.append({"role": "assistant", "content": message.get("content"), "tool_calls": calls})
             for call in calls:
                 call = call if isinstance(call, dict) else {}
-                messages.append({"role": "tool", "tool_call_id": call.get("id", ""), "content": self._run_tool(Path(cwd), call)})
+                messages.append({"role": "tool", "tool_call_id": call.get("id", ""), "content": self._run_tool(root, call)})
         raise BackendError("bad_output", f"AI 读了 {self.max_turns} 轮代码还没给出结果")

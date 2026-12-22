@@ -144,6 +144,22 @@ describe('自动查新版', () => {
     expect(d.asked).toHaveLength(2)                    // 没有再问第二轮
   })
 
+  it('installed, yet this window started with the old one: the install did not take, so offer it again', async () => {
+    const d = new Fake(); d.state = { installed: '0.1.3' }              // 上次说装好了，可重新打开跑的还是 0.1.2
+    const u = new Updater(d)
+    expect(u.installed).toBeUndefined()
+    await u.check()
+    expect(u.available).toBe('0.1.3'); expect(u.installed).toBeUndefined()
+  })
+
+  it('installed from another window while this one is open: this one offers the reload too', async () => {
+    const d = new Fake(); d.location = TAG('0.1.2'); const u = new Updater(d)
+    await u.check()
+    d.state.installed = '0.1.3'
+    await u.check()
+    expect(u.installed).toBe('0.1.3')
+  })
+
   it('already the latest: says nothing', async () => {
     const d = new Fake(); d.location = TAG('0.1.2'); const u = new Updater(d)
     await u.check()

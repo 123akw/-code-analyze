@@ -4,7 +4,7 @@ import json
 import shutil
 from pathlib import Path
 
-from code_analyze.backend import BackendError, extract_json, run_cli
+from code_analyze.backend import BackendError, explain_failure, extract_json, run_cli
 
 READ_ONLY_TOOLS = ["Read", "Grep", "Glob"]
 
@@ -36,7 +36,8 @@ class ClaudeCodeBackend:
         if not isinstance(env, dict):
             raise BackendError("bad_output", "Claude Code 返回的结构不认识")
         if env.get("is_error"):
-            raise BackendError("failed", f"Claude Code 报错：{str(env.get('result') or '没有给出原因')[:400]}")
+            said = str(env.get("result") or "没有给出原因")
+            raise BackendError("failed", explain_failure("Claude Code", said) or f"Claude Code 报错：{said[:400]}")
         structured = env.get("structured_output")
         if isinstance(structured, dict):
             return structured

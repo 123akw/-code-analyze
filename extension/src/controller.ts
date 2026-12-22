@@ -202,8 +202,10 @@ export class Controller {
   private onDeepEvent(e: DeepEvent): void {
     if (this.ui.view !== 'deep') return
     const found = this.ui.progress?.findings ?? 0
-    if (e.event === 'start') this.ui.progress = { done: 0, total: Number(e.chunks) || 0, findings: 0 }
-    else if (e.event === 'chunk') this.ui.progress = { done: Number(e.done) || 0, total: Number(e.total) || 0, findings: found + (Number(e.findings) || 0) }
+    if (e.event === 'start') {
+      this.ui.progress = { done: 0, total: Number(e.chunks) || 0, findings: 0 }
+      this.ui.force = false       // 开跑了，旧答案已经扔掉；中断后「接着查」只补没查的，不从头再来
+    } else if (e.event === 'chunk') this.ui.progress = { done: Number(e.done) || 0, total: Number(e.total) || 0, findings: found + (Number(e.findings) || 0) }
     else if (e.event === 'error') this.lastEventError = String(e.message ?? '')
     else return
     this.render()
@@ -314,7 +316,7 @@ export class Controller {
 
   private async chooseAI(): Promise<void> {
     await this.host.chooseAI()
-    const waiting = this.ui.view === 'confirm' || this.ui.view === 'noai'
-    if (waiting && this.ui.deepTarget) await this.askDeep(this.ui.deepTarget)      // 换了 AI，确认框跟着换
+    const waiting = ['confirm', 'noai', 'broken'].includes(this.ui.view)
+    if (waiting && this.ui.deepTarget) await this.askDeep(this.ui.deepTarget, this.ui.force)      // 换了 AI，确认框跟着换
   }
 }

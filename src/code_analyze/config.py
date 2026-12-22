@@ -69,6 +69,8 @@ def load_config(state_dir: Path) -> Config:
         return cfg
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
+    except UnicodeDecodeError:
+        raise ConfigError(f"{path} 不是 UTF-8 编码，另存成 UTF-8 再试") from None
     except json.JSONDecodeError as e:
         raise ConfigError(f"{path} 不是合法的 JSON：第 {e.lineno} 行第 {e.colno} 列，{e.msg}") from None
     if not isinstance(raw, dict):

@@ -1,6 +1,6 @@
 [project]
 name = "code-analyze"
-version = "0.1.0"
+dynamic = ["version"]
 description = "通用代码体检：健康分、热点，以及实现、防护、告警三层缺口"
 requires-python = ">=3.9"
 dependencies = ["lizard>=1.26"]
@@ -14,6 +14,9 @@ dev = ["pytest>=8"]
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "src/code_analyze/__init__.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/code_analyze"]

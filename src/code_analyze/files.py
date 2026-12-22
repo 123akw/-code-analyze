@@ -3,13 +3,14 @@ from __future__ import annotations
 import hashlib
 import os
 import re
-import subprocess
+import stat
 from dataclasses import dataclass
 from pathlib import Path
 
 import lizard_languages
 
 from code_analyze.config import Config
+from code_analyze.gitio import tracked_paths
 
 
 class TargetError(Exception):
@@ -54,16 +55,6 @@ def _glob_re(pattern: str) -> re.Pattern:
     return re.compile("".join(out) + r"\Z")
 
 
-def _git_paths(root: Path) -> list[str] | None:
-    try:
-        r = subprocess.run(["git", "-C", str(root), "ls-files", "-co", "--exclude-standard", "-z"], capture_output=True, timeout=60)
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    if r.returncode != 0:
-        return None
-    return [p for p in r.stdout.decode("utf-8", errors="surrogateescape").split("\0") if p]
-
-
 # 没有 .gitignore 可以参考时，这些目录按惯例不是项目自己写的代码
 NOT_OURS = frozenset({"node_modules", "site-packages", "__pycache__", "venv", "vendor", "target", "dist", "build"})
 
@@ -87,8 +78,9 @@ def _walk_paths(root: Path) -> tuple[list[str], list[str]]:
 
 
 def _all_paths(root: Path) -> tuple[list[str], list[str]]:
-    paths = _git_paths(root)
-    return (paths, []) if paths is not None else _walk_paths(root)
+    # 空的也自己走一遍：打开的这个目录可能整个被上级仓库忽略了，git 会说一个文件都没有
+    paths = tracked_paths(root)
+    return (paths, []) if paths else _walk_paths(root)
 
 
 def _candidates(root: Path, cfg: Config) -> list[str]:
@@ -154,7 +146,8 @@ def survey(root: Path, cfg: Config) -> tuple[list[SourceFile], dict]:
 
     返回（能分析的源文件，范围说明）。范围说明里：
     seen 一共看到几个文件；scanned 扫了几个；other 几个不是代码（图片、文档、数据、配置）；
-    skipped 是没扫的代码文件，按原因分组；dirs 是没有 git 时整个跳过的目录。
+    skipped 是没扫的代码文件，按原因分组；
+    dirs 是整个没看的目录：没有 git 时是依赖和产物目录，有 git 时是套在里面的别的仓库（子模块）。
     """
     root = Path(root)
     paths, dirs = _all_paths(root)
@@ -172,6 +165,13 @@ def survey(root: Path, cfg: Config) -> tuple[list[SourceFile], dict]:
 
     for rel in sorted(set(paths)):
         if rel.startswith(STATE_PREFIX):
+            continue
+        try:
+            mode = os.lstat(root / rel).st_mode
+        except OSError:
+            continue            # git 还记着、磁盘上已经删掉的文件
+        if stat.S_ISDIR(mode):
+            dirs.append(rel.rstrip("/"))
             continue
         seen += 1
         lang = language_of(rel)

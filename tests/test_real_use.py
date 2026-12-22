@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from code_analyze import deep as deep_mod
+from code_analyze import gitio
 from code_analyze.backend import BackendError, run_cli
 from code_analyze.backend.api import ApiBackend
 from code_analyze.chunks import Chunk
@@ -45,12 +46,12 @@ def test_head_commit_accepts_sha256_repositories(tmp_path, monkeypatch):
     def fake_run(cmd, **kw):
         return subprocess.CompletedProcess(cmd, 0, stdout=(long_id + "\n").encode(), stderr=b"")
 
-    monkeypatch.setattr(deep_mod.subprocess, "run", fake_run)
+    monkeypatch.setattr(gitio.subprocess, "run", fake_run)
     assert head_commit(tmp_path) == long_id
 
 
 def test_head_commit_still_rejects_things_that_are_not_a_commit_id(tmp_path, monkeypatch):
-    monkeypatch.setattr(deep_mod.subprocess, "run",
+    monkeypatch.setattr(gitio.subprocess, "run",
                         lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, stdout=b"HEAD\n", stderr=b""))
     assert head_commit(tmp_path) is None
 

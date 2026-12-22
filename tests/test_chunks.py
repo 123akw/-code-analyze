@@ -40,5 +40,5 @@ def test_digest_is_of_the_chunk_text_and_empty_file_has_no_chunks(tmp_path):
 
 def test_estimate(sf):
     cs = make_chunks(sf(lines=3000), (), 1200)
-    assert estimate(cs, {cs[0].digest}) == {"lines": 3000, "chunks": 3, "cached_chunks": 1, "minutes": 3}
-    assert estimate(cs, {c.digest for c in cs})["minutes"] == 0
+    assert estimate(cs, {cs[0]}) == {"lines": 3000, "chunks": 3, "cached_chunks": 1, "minutes": 3}
+    assert estimate(cs, set(cs))["minutes"] == 0

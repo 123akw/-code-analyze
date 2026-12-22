@@ -3,8 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import subprocess
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, fields
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -12,9 +11,10 @@ from code_analyze.backend import Backend, BackendError
 from code_analyze.chunks import Chunk, make_chunks
 from code_analyze.config import Config
 from code_analyze.files import SourceFile, file_lines
-from code_analyze.knowledge import LAYER_CN, Item
+from code_analyze.gitio import git_output
+from code_analyze.knowledge import LAYER_CN, Item, checklist_version
 from code_analyze.metrics import measure_file
-from code_analyze.validate import FINDINGS_SCHEMA, Finding, dedupe, validate
+from code_analyze.validate import FINDINGS_SCHEMA, SEVERITIES, Finding, dedupe, validate
 
 _TEMPLATE = Path(__file__).resolve().parent / "knowledge" / "prompt_deep.md"
 _STATE_VERSION = 1
@@ -44,17 +44,12 @@ def ensure_state_dir(state_dir: Path) -> Path:
     return state_dir
 
 
-def keep_aside_if_unreadable(path: Path) -> None:
-    """要盖掉一个读不懂的文件（比如合并冲突留下了标记）之前，先另存一份 <名字>.broken，别让里面的记录无声消失。"""
+def keep_aside(path: Path) -> None:
+    """要盖掉一个读不懂的文件（合并冲突留下了标记，或者是别的版本写的）之前，先另存成 <名字>.broken，别让里面的记录无声消失。"""
     try:
-        json.loads(path.read_text(encoding="utf-8"))
+        path.replace(path.with_name(path.name + ".broken"))
     except OSError:
-        return
-    except ValueError:
-        try:
-            path.replace(path.with_name(path.name + ".broken"))
-        except OSError:
-            pass
+        pass
 
 
 def write_json(path: Path, data: object) -> None:
@@ -64,11 +59,24 @@ def write_json(path: Path, data: object) -> None:
     os.replace(tmp, path)
 
 
+def _known(cls, raw: dict) -> dict:
+    """只取这个版本认识的字段：同事用的新版可能多写了几样。"""
+    names = {f.name for f in fields(cls)}
+    return {k: v for k, v in raw.items() if k in names}
+
+
+def _finding_from(raw: dict) -> Finding:
+    f = Finding(**_known(Finding, raw))
+    if f.severity not in SEVERITIES or f.layer not in LAYER_CN:
+        raise ValueError("不认识的严重程度或层")
+    return f
+
+
 def _file_deep_from(raw: dict) -> FileDeep:
-    return FileDeep(
-        path=raw["path"], status=raw["status"], digest=raw["digest"], commit=raw["commit"], checked_at=raw["checked_at"],
-        backend=raw["backend"], covered=[tuple(r) for r in raw["covered"]], uncovered=[tuple(r) for r in raw["uncovered"]],
-        findings=[Finding(**f) for f in raw["findings"]], dropped=raw["dropped"])
+    known = _known(FileDeep, raw)
+    known.update(covered=[tuple(r) for r in raw["covered"]], uncovered=[tuple(r) for r in raw["uncovered"]],
+                 findings=[_finding_from(f) for f in raw["findings"]])
+    return FileDeep(**known)
 
 
 def prompt_version() -> str:
@@ -101,19 +109,32 @@ class DeepStore:
         self.chunk_dir.mkdir(parents=True, exist_ok=True)
         write_json(self.chunk_dir / f"{key}.json", {"raw": raw})
 
-    def cached_digests(self, chunks: list[Chunk], checklist_ver: str, backend_id: str, declarations: list[str]) -> set[str]:
-        return {c.digest for c in chunks if self.read_chunk(self.chunk_key(c, checklist_ver, backend_id, declarations)) is not None}
+    def drop_chunk(self, key: str) -> None:
+        try:
+            (self.chunk_dir / f"{key}.json").unlink()
+        except OSError:
+            pass
 
-    def load_state(self) -> dict[str, FileDeep]:
+    def cached_chunks(self, chunks: list[Chunk], checklist_ver: str, backend_id: str, declarations: list[str]) -> set[Chunk]:
+        return {c for c in chunks if self.read_chunk(self.chunk_key(c, checklist_ver, backend_id, declarations)) is not None}
+
+    def _read_state(self) -> dict[str, FileDeep] | None:
+        """没有这个文件是 {}；有但读不懂是 None。"""
         try:
             raw = json.loads(self.state_file.read_text(encoding="utf-8"))
-            return {path: _file_deep_from(fd) for path, fd in raw["files"].items()} if raw.get("version") == _STATE_VERSION else {}
-        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return {path: _file_deep_from(fd) for path, fd in raw["files"].items()} if raw.get("version") == _STATE_VERSION else None
+        except OSError:
             return {}
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return None
+
+    def load_state(self) -> dict[str, FileDeep]:
+        return self._read_state() or {}
 
     def save_state(self, state: dict[str, FileDeep]) -> None:
         ensure_state_dir(self.state_dir)
-        keep_aside_if_unreadable(self.state_file)
+        if self._read_state() is None:
+            keep_aside(self.state_file)
         write_json(self.state_file, {"version": _STATE_VERSION, "files": {p: asdict(fd) for p, fd in state.items()}})
 
     def save_file(self, fd: FileDeep) -> None:
@@ -157,13 +178,8 @@ def build_prompt(items: list[Item], chunk: Chunk, cfg: Config, code_lines: list[
 
 
 def head_commit(root: Path) -> str | None:
-    try:
-        r = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True, timeout=30)
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    out = r.stdout.decode("ascii", errors="replace").strip()
-    is_id = len(out) in (40, 64) and all(c in "0123456789abcdef" for c in out)
-    return out if r.returncode == 0 and is_id else None
+    out = (git_output(root, "rev-parse", "HEAD") or b"").decode("ascii", errors="replace").strip()
+    return out if len(out) in (40, 64) and all(c in "0123456789abcdef" for c in out) else None
 
 
 def _merge(ranges: list[tuple[int, int]]) -> list[tuple[int, int]]:
@@ -178,8 +194,6 @@ def _merge(ranges: list[tuple[int, int]]) -> list[tuple[int, int]]:
 
 def run_deep(root: Path, targets: list[SourceFile], *, backend: Backend, items: list[Item], cfg: Config,
              store: DeepStore, force: bool = False, on_event=None, should_stop=None) -> list[FileDeep]:
-    from code_analyze.knowledge import checklist_version
-
     emit = on_event or (lambda e: None)
     version, decls, by_id = checklist_version(items), declarations_of(cfg), {i.id: i for i in items}
     plan = []
@@ -188,7 +202,10 @@ def run_deep(root: Path, targets: list[SourceFile], *, backend: Backend, items: 
         plan.append((sf, funcs, file_lines(sf), make_chunks(sf, funcs, cfg.chunk_max_lines)))
     every = [c for _, _, _, chunks in plan for c in chunks]
     keys = {id(c): store.chunk_key(c, version, backend.id, decls) for c in every}
-    cached_now = 0 if force else sum(store.read_chunk(keys[id(c)]) is not None for c in every)
+    if force:           # 全部重查：先把旧答案扔掉。中途断了再接着查，只会用到这次新查的，不拿旧的充数，也不重花额度
+        for key in keys.values():
+            store.drop_chunk(key)
+    cached_now = sum(store.read_chunk(keys[id(c)]) is not None for c in every)
     emit({"event": "start", "chunks": len(every), "cached": cached_now})
 
     commit, done, failures, halted = head_commit(root), 0, 0, False
@@ -198,11 +215,11 @@ def run_deep(root: Path, targets: list[SourceFile], *, backend: Backend, items: 
         for chunk in chunks:
             if not halted and should_stop is not None and should_stop():
                 halted = True
-            if halted:
+            raw = store.read_chunk(keys[id(chunk)])
+            was_cached = raw is not None
+            if halted and not was_cached:       # 停下以后不再问 AI；以前查过的照样算数
                 uncovered.append((chunk.start, chunk.end))
                 continue
-            raw = None if force else store.read_chunk(keys[id(chunk)])
-            was_cached = raw is not None
             if raw is None:
                 try:
                     answer = backend.analyze(prompt=build_prompt(items, chunk, cfg, lines), schema=FINDINGS_SCHEMA,

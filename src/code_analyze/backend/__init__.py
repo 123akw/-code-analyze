@@ -5,6 +5,7 @@ import os
 import shutil
 import signal
 import subprocess
+from contextlib import contextmanager
 from pathlib import Path
 
 try:
@@ -14,7 +15,7 @@ except ImportError:  # pragma: no cover
 
 
 class BackendError(Exception):
-    """kind: not_found | timeout | bad_output | failed。信息是给人看的中文。"""
+    """kind: not_found | timeout | bad_output | failed | stopped。信息是给人看的中文。"""
 
     def __init__(self, kind: str, message: str = ""):
         super().__init__(message or kind)
@@ -30,17 +31,20 @@ class Backend(Protocol):
 
 
 def extract_json(text: str) -> dict:
-    """从一段回答里取出第一个完整的 JSON 对象。"""
-    decoder = json.JSONDecoder()
-    start = text.find("{")
-    while start != -1:
+    """从一段回答里取出结果。先认带 findings 的那个对象——前面的说明文字里可能引用了 `{}` 这样的代码；都没有才用第一个。"""
+    decoder, first, at = json.JSONDecoder(), None, text.find("{")
+    while at != -1:
         try:
-            value, _ = decoder.raw_decode(text, start)
+            value, end = decoder.raw_decode(text, at)
         except ValueError:
-            value = None
-        if isinstance(value, dict):
-            return value
-        start = text.find("{", start + 1)
+            end = at + 1
+        else:
+            if "findings" in value:
+                return value
+            first = value if first is None else first
+        at = text.find("{", end)
+    if first is not None:
+        return first
     raise BackendError("bad_output", "AI 的回答里没有找到结果")
 
 
@@ -50,18 +54,54 @@ FAILURE_HINTS = [
     (("model_not_found", "model is not supported"), "{name} 里选的模型这个账号用不了，请在 {name} 里换一个能用的模型，或者在代码体检里另选一个 AI。"),
     (("sign in again", "401 unauthorized", "not logged in", "please run /login", "invalid api key"),
      "{name} 的登录失效了，请在终端里重新登录 {name} 后再试。"),
+    (("usage limit", "session limit", "weekly limit", "rate limit", "quota", "credit balance is too low"),
+     "{name} 的额度用完了，等额度恢复后再接着查，或者在代码体检里另选一个 AI。"),
 ]
+
+
+def explain_failure(name: str, said: str) -> str:
+    """把命令行说的失败原因变成一句看得懂的话，后面附上原话。"""
+    said = said.strip()[-400:]
+    for marks, hint in FAILURE_HINTS:
+        if any(mark in said.lower() for mark in marks):
+            return hint.format(name=name) + f"原话：{said}"
+    return ""
+
+
+def _reason_in(out: str) -> str:
+    """Claude Code 出错时把一整个 JSON 印在标准输出里，真正的原因只是其中的 result 一项。"""
+    try:
+        result = json.loads(out).get("result")
+    except (ValueError, AttributeError):
+        return out
+    return result if isinstance(result, str) and result.strip() else out
 
 
 _running: set = set()       # 正在跑的命令行
 _stopped: set = set()       # 其中被叫停的
+_waiting = False            # 主线程正等着接口回话，叫停时要当场打断
+
+
+@contextmanager
+def interruptible():
+    """这段里没有子进程可杀（在等网络），叫停就直接在主线程里抛 stopped。"""
+    global _waiting
+    _waiting = True
+    try:
+        yield
+    finally:
+        _waiting = False
 
 
 def stop_running() -> None:
-    """把正在跑的命令行连同它起的子进程马上结束。使用者点了停止时用，可以在信号处理里调。"""
+    """马上停下手上这一块：结束正在跑的命令行和它起的子进程，或者打断正在等的接口。使用者点了停止时用，在主线程的信号处理里调。"""
+    global _waiting
     for proc in list(_running):
         _stopped.add(proc)
         _signal_tree(proc)
+    if _waiting:
+        _waiting = False
+        raise BackendError("stopped", "已停止")
 
 
 def _clean_env() -> dict:
@@ -94,12 +134,9 @@ def run_cli(argv: list[str], *, stdin: str, cwd: Path, timeout_s: int, name: str
     if was_stopped:
         raise BackendError("stopped", "已停止")
     if proc.returncode != 0:
-        # 有的命令行把出错原因印在标准输出里（Claude Code 的 JSON 输出就是），标准错误是空的
-        tail = (err.decode("utf-8", errors="replace").strip() or out.decode("utf-8", errors="replace").strip())[-400:]
-        for marks, hint in FAILURE_HINTS:
-            if any(mark in tail.lower() for mark in marks):
-                raise BackendError("failed", hint.format(name=name) + f"原话：{tail}")
-        raise BackendError("failed", f"{name} 运行失败（退出码 {proc.returncode}）：{tail or '没有给出原因'}")
+        # 有的命令行把出错原因印在标准输出里（Claude Code 就是），标准错误是空的
+        said = err.decode("utf-8", errors="replace").strip() or _reason_in(out.decode("utf-8", errors="replace").strip())
+        raise BackendError("failed", explain_failure(name, said) or f"{name} 运行失败（退出码 {proc.returncode}）：{said[-400:] or '没有给出原因'}")
     return out.decode("utf-8", errors="replace")
 
 

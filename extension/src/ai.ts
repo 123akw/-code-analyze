@@ -34,6 +34,14 @@ function hostOf(baseUrl: string): string | undefined {
   try { return new URL(baseUrl).hostname || undefined } catch { return undefined }
 }
 
+/** 确认框里写的「发到哪」。用 http 又不是发给本机的，要说清楚没有加密。 */
+function sendsTo(baseUrl: string): string | undefined {
+  const host = hostOf(baseUrl)
+  if (!host) return undefined
+  const local = /^(localhost|127(\.\d+){3}|\[::1\])$/.test(host)
+  return /^http:/i.test(baseUrl.trim()) && !local ? `${host}（http 没有加密，代码和密钥在路上能被看到）` : host
+}
+
 /** 密钥存在哪个格子里：按接口的协议、主机和端口分。地址换到别家，取不到原来那把，也就不会把它发过去。 */
 export function keySlot(baseUrl: string): string {
   try {
@@ -122,7 +130,7 @@ export async function backendEnv(store: AiStore): Promise<Record<string, string>
 export function aiLabel(doctor: Doctor, s: AiSettings): { label: string | undefined; sendsTo: string | undefined } {
   const kind = resolved(doctor, s)
   if (!kind) return { label: undefined, sendsTo: undefined }
-  if (kind === 'api') return { label: NAMES.api, sendsTo: hostOf(s.baseUrl) }
+  if (kind === 'api') return { label: NAMES.api, sendsTo: sendsTo(s.baseUrl) }
   const model = modelOf(s, kind)
   return { label: model ? `${NAMES[kind]}（模型 ${model}）` : NAMES[kind], sendsTo: undefined }
 }

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
@@ -19,7 +20,7 @@ SCHEMA = 1
 
 def build_report(root: Path, cfg: Config, files: list[SourceFile], metrics: list[FileMetrics],
                  state: dict[str, FileDeep], ignores: dict, scope: dict | None = None) -> dict:
-    items = {i.id: i for i in load_checklist()}
+    names = {i.id: i.name for i in load_checklist()}       # 别的版本查出来的编号这里可能没有，那就直接显示编号
     by_path = {sf.path: sf for sf in files}
     commit = head_commit(root)
 
@@ -61,11 +62,9 @@ def build_report(root: Path, cfg: Config, files: list[SourceFile], metrics: list
     layers = repo_layer_scores(checked, total_lines)
     findings.sort(key=lambda f: (SEVERITIES.index(f.severity), f.file, f.line, f.item))
 
-    counts: dict[str, int] = {}
-    for f in findings:
-        counts[f.item] = counts.get(f.item, 0) + 1
-    gaps = [{"layer": items[i].layer, "item": i, "name": items[i].name, "count": n}
-            for i, n in sorted(counts.items(), key=lambda kv: (LAYERS.index(items[kv[0]].layer), -kv[1], kv[0]))]
+    counts = Counter((f.layer, f.item) for f in findings)
+    gaps = [{"layer": layer, "item": i, "name": names.get(i, i), "count": n}
+            for (layer, i), n in sorted(counts.items(), key=lambda kv: (LAYERS.index(kv[0][0]), -kv[1], kv[0][1]))]
 
     return {
         "schema": SCHEMA, "engine_version": __version__, "root": str(Path(root).resolve()), "commit": commit,
@@ -78,7 +77,7 @@ def build_report(root: Path, cfg: Config, files: list[SourceFile], metrics: list
                    "coverage": layers["coverage"]},
         "files": file_rows,
         "hotspots": hotspots(metrics, healths),
-        "findings": [{**asdict(f), "item_name": items[f.item].name} for f in findings],
+        "findings": [{**asdict(f), "item_name": names.get(f.item, f.item)} for f in findings],
         "ignored_count": len(ignored),
         "ignored": sorted(ignored, key=lambda e: (e["file"], e["line"], e["fingerprint"])),
         "dropped": sum(fd.dropped for fd in deep.values()),
