@@ -54,7 +54,7 @@ def build_report(root: Path, cfg: Config, files: list[SourceFile], metrics: list
             checked.append((covered_lines, live))
             row["deep"] = {"status": fd.status, "backend": fd.backend, "commit": fd.commit, "checked_at": fd.checked_at,
                            "covered": [list(r) for r in fd.covered], "uncovered": [list(r) for r in fd.uncovered],
-                           **file_layer_scores(live)}
+                           **file_layer_scores(live, covered_lines)}
         file_rows.append(row)
 
     total_lines = sum(m.lines for m in metrics)

@@ -185,7 +185,7 @@ def test_state_dir_gets_a_gitignore_and_survives_a_broken_state_file(project):
     assert (state_dir / ".gitignore").read_text().split() == ["cache/", "report.json"]
     (state_dir / "state.json").write_text("{broken")
     assert DeepStore(state_dir).load_state() == {}
-    assert json.loads(next((state_dir / "cache" / "chunks").glob("*.json")).read_text()) == {"raw": []}
+    assert json.loads(next((state_dir / "cache" / "chunks").glob("*.json")).read_text()) == {"raw": [], "start": 1}
 
 
 def test_prompt_names_range_and_declarations():
@@ -199,3 +199,62 @@ def test_prompt_names_range_and_declarations():
 def test_prompt_carries_numbered_code_when_given():
     p = build_prompt(ITEM_LIST, Chunk("b.py", 3, 4, "d"), Config(), code_lines=["a()", "b()", "c()", "d()"])
     assert "3: c()" in p and "4: d()" in p and "2: b()" not in p
+
+
+def _edit(project, change):
+    path = project["root"] / "big.py"
+    path.write_text(change(path.read_text()))
+    return {**project, "targets": resolve_target(project["root"], "big.py", project["cfg"])}
+
+
+def test_a_line_added_at_the_top_only_rechecks_that_part(big_project):
+    third = {**RAW_IN_CHUNK1, "line": 2002}
+    run_deep(**big_project, backend=FakeBackend([{"findings": []}, {"findings": []}, {"findings": [third]}]))
+    be = FakeBackend([{"findings": []}])
+    fd, = run_deep(**_edit(big_project, lambda t: "import os\n" + t), backend=be)
+    assert len(be.calls) == 1 and fd.status == "checked"
+    f, = fd.findings                                  # 没变的那块往下挪了一行，用的是上次的答案，行号要跟着挪
+    assert f.line == 2003 and f.function == "f4"
+
+
+def test_answers_cached_by_older_versions_are_still_used(big_project):
+    from code_analyze.chunks import make_chunks
+    from code_analyze.deep import declarations_of
+    from code_analyze.knowledge import checklist_version
+    from code_analyze.metrics import measure_file
+    sf, store = big_project["targets"][0], big_project["store"]
+    for c in make_chunks(sf, measure_file(sf), big_project["cfg"].chunk_max_lines):
+        old = store.old_chunk_key(c, checklist_version(ITEM_LIST), "fake:1", declarations_of(big_project["cfg"]))
+        store.chunk_dir.mkdir(parents=True, exist_ok=True)
+        (store.chunk_dir / f"{old}.json").write_text(json.dumps({"raw": []}))
+    be = FakeBackend([])
+    fd, = run_deep(**big_project, backend=be)
+    assert be.calls == [] and fd.status == "checked"
+    again = FakeBackend([{"findings": []}] * 3)       # 全部重查时，旧版本留下的答案也要一起扔掉
+    run_deep(**big_project, backend=again, force=True)
+    assert len(again.calls) == 3
+
+
+def test_a_flat_big_file_edited_in_the_middle_only_pays_for_that_part(tmp_path):
+    text = "".join(f"x{n} = {n}\n" for n in range(5000))
+    project = make_project(tmp_path / "flat", "big.py", text)
+    run_deep(**project, backend=FakeBackend([{"findings": []}] * 5))
+    for at in (1500, 10, 4900):                       # 一次接一次地改，每次都只补查一块
+        be = FakeBackend([{"findings": []}])
+        def insert(t):
+            lines = t.split("\n")
+            return "\n".join(lines[:at] + ["y = 1"] + lines[at:])
+        project = _edit(project, insert)
+        fd, = run_deep(**project, backend=be)
+        assert len(be.calls) == 1 and fd.uncovered == []
+
+
+def test_estimate_and_deep_agree_on_what_is_left(tmp_path):
+    project = make_project(tmp_path / "flat", "big.py", "".join(f"x{n} = {n}\n" for n in range(5000)))
+    run_deep(**project, backend=FakeBackend([{"findings": []}] * 5))
+    project = _edit(project, lambda t: "import os\n" + t)
+    sf, store = project["targets"][0], project["store"]
+    planned = store.plan(sf, (), project["cfg"].chunk_max_lines)
+    from code_analyze.knowledge import checklist_version
+    left = set(planned) - store.cached_chunks(planned, checklist_version(ITEM_LIST), "fake:1", [])
+    assert [(c.start, c.end) for c in left] == [(1, 1)]          # 原来的五块都还在，只剩新加的那一行

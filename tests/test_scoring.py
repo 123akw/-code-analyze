@@ -33,7 +33,7 @@ def test_constants():
 
 def test_matches_mockup_numbers():
     s = repo_layer_scores([BATCH, SYNC, ALERT], total_lines=14900)
-    assert (s["impl"], s["guard"], s["alert"]) == (94, 59, 59)
+    assert (s["impl"], s["guard"], s["alert"]) == (96, 59, 59)
     assert sorted(s["capped"]) == ["alert", "guard"] and round(s["coverage"], 2) == 0.18
     assert total_score(41, s) == 59
 
@@ -59,8 +59,21 @@ def test_empty_files_do_not_divide_by_zero():
 
 
 def test_file_floor_is_zero():
-    assert file_layer_scores([f("G3", "high")] * 5)["guard"] == 0
-    assert file_layer_scores([]) == {"impl": 100, "guard": 100, "alert": 100}
+    assert file_layer_scores([f("G3", "high")] * 5, 900)["guard"] == 0
+    assert file_layer_scores([], 900) == {"impl": 100, "guard": 100, "alert": 100}
+
+
+def test_big_files_are_judged_per_thousand_lines():
+    ten = [f("G1", "medium", quote=str(n)) for n in range(10)]
+    assert file_layer_scores(ten, 1000)["guard"] == 0                  # 1000 行以内照原数扣
+    assert file_layer_scores(ten, 8000)["guard"] == 85                 # 同样 10 条，摊在 8000 行里
+    assert file_layer_scores(ten[:5], 8000)["guard"] == 93             # 修掉一半，分数要动
+
+
+def test_splitting_a_big_file_does_not_change_the_score():
+    a, b = [f("G1", "medium", quote=str(n)) for n in range(4)], [f("G1", "medium", quote=str(n)) for n in range(4, 10)]
+    whole, parts = repo_layer_scores([(4000, a + b)], 4000), repo_layer_scores([(2000, a), (2000, b)], 4000)
+    assert whole["guard"] == parts["guard"] == 70
 
 
 def test_refresh_marks_stale_and_recheck():

@@ -12,7 +12,7 @@ from pathlib import Path
 from code_analyze import __version__, gitcheck
 from code_analyze.backend import BackendError, stop_running
 from code_analyze.backend.select import NAMES, NoBackend, detect, pick
-from code_analyze.chunks import estimate, make_chunks
+from code_analyze.chunks import estimate
 from code_analyze.config import ConfigError, load_config
 from code_analyze.deep import DeepStore, declarations_of, run_deep
 from code_analyze.files import TargetError, resolve_target, survey
@@ -86,7 +86,7 @@ def cmd_deep(args, root: Path, state_dir: Path, cfg) -> int:
         backend = None
 
     if args.estimate:
-        chunks = [c for sf in files for c in make_chunks(sf, measure_file(sf), cfg.chunk_max_lines)]
+        chunks = [c for sf in files for c in store.plan(sf, measure_file(sf), cfg.chunk_max_lines, args.force)]
         cached = set()
         if backend is not None and not args.force:
             cached = store.cached_chunks(chunks, checklist_version(items), backend.id, declarations_of(cfg))

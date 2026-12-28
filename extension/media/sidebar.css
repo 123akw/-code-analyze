@@ -102,6 +102,9 @@ section { border-top: 1px solid var(--line); }
 .list .row { padding-left: 16px; }
 [data-show] { scroll-margin: 60px 0 110px; }
 
+/* 同一个文件的几条问题归在一起 */
+.grp { display: flex; gap: 8px; align-items: flex-start; justify-content: space-between; padding: 8px 16px 2px; }
+
 /* 点开的那条问题 */
 .more { padding: 6px 16px 12px 42px; border-bottom: 1px solid var(--line); background: var(--vscode-list-hoverBackground); }
 .more dl { margin: 0 0 10px; }

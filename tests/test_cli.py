@@ -173,11 +173,11 @@ def test_backend_that_vanishes_mid_run_exits_3(sample_repo, tmp_path, use_backen
 def test_estimate_prints_json(sample_repo, tmp_path, use_backend):
     env = {"PATH": "", "CODE_ANALYZE_BACKEND": "auto"}
     out = json.loads(run_cli("deep", "a.py", "--estimate", root=sample_repo, state=tmp_path, env=env).stdout)
-    assert out == {"lines": 4, "chunks": 1, "cached_chunks": 0, "minutes": 1, "backend": None}
+    assert out == {"lines": 4, "chunks": 1, "cached_chunks": 0, "todo_lines": 4, "minutes": 1, "backend": None}
     be = use_backend(FakeBackend([{"findings": []}]))
     run_cli("deep", "a.py", root=sample_repo, state=tmp_path)
     out = json.loads(run_cli("deep", "a.py", "--estimate", root=sample_repo, state=tmp_path).stdout)
-    assert out == {"lines": 4, "chunks": 1, "cached_chunks": 1, "minutes": 0, "backend": "fake:1"} and len(be.calls) == 1
+    assert out == {"lines": 4, "chunks": 1, "cached_chunks": 1, "todo_lines": 0, "minutes": 0, "backend": "fake:1"} and len(be.calls) == 1
 
 
 def test_key_not_in_any_output(sample_repo, tmp_path):

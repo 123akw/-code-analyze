@@ -31,7 +31,8 @@ export interface Stamp { top: string; value: string; word: string; tone: Tone }
 export interface Slip { project: string; when: string; cover: string; at: string; rows: SlipRow[]; stamp?: Stamp; missing?: string }
 /** 医嘱：现在最该干的一件事。 */
 export interface Next { text: string; button?: Btn }
-export interface FindingRow { fp: string; sev: string; tone: Tone; title: string; where: string; stale: string; on: boolean; how: string; who: string; fix: string; example: string }
+/** next：往下看的那一条。lost：原来那行代码找不到了。 */
+export interface FindingRow { fp: string; file: string; spot: string; lost: string; next: string; sev: string; tone: Tone; title: string; where: string; stale: string; on: boolean; how: string; who: string; fix: string; example: string }
 export interface HotRow { path: string; lines: string; churn: string | null; health: string; grade: string; tone: Tone; status: string; by: string; button: string; action: string; why: string[] }
 export interface GapRow { layer: string; count: number; names: string }
 export interface IgnoredItem { fp: string; title: string; where: string; reason: string }
@@ -65,6 +66,8 @@ export interface SidebarModel {
   first: FindingRow[]               // 客户会先发现的；其余的在 findings 里，不重复列
   hot: HotRow[]
   findings: FindingRow[]
+  low: FindingRow[]                 // 问题多时，小毛病单独收着
+  changed: Record<string, { text: string; button: string }>      // 查完以后改过的、没查完的文件
   findEmpty?: 'unchecked' | 'clean'
   hotNote?: string                  // 为什么没有修改次数
   findNote?: string                 // AI 报了、但引用对不上代码而没采用的条数
@@ -72,7 +75,7 @@ export interface SidebarModel {
   ignored: IgnoredItem[]
   scope: ScopeModel | null
   git: GitModel | null
-  open: { gap: boolean; ign: boolean; scope: boolean }
+  open: { gap: boolean; ign: boolean; scope: boolean; low: boolean }
 }
 
 const SEV_CN: Record<Severity, string> = { high: '高', medium: '中', low: '低' }
@@ -139,8 +142,11 @@ function panelOf(ui: UiState, facts: FileFacts): Panel | undefined {
     case 'confirm': {
       const lines: string[] = []
       if (ui.estimate) {
-        lines.push(`要读约 ${fmt(ui.estimate.lines)} 行，预计 ${Math.max(1, ui.estimate.minutes)} 分钟（估计值）。`)
-        if (ui.estimate.cached_chunks > 0) lines.push('其中一部分上次查过、代码没变，会直接用上次的结果。')
+        const { lines: all, todo_lines: todo = all } = ui.estimate
+        const time = `预计 ${Math.max(1, ui.estimate.minutes)} 分钟（估计值）。`
+        lines.push(todo === 0 && all > 0 ? '代码和上次查的一样，直接用上次的结果，不花额度。'
+          : todo < all ? `这个文件 ${fmt(all)} 行，只查改过的和没查过的约 ${fmt(todo)} 行，${time}其余用上次的结果，不花额度。` : `要读约 ${fmt(all)} 行，${time}`)
+        if (ui.estimate.cached_chunks > 0 && ui.estimate.todo_lines === undefined) lines.push('其中一部分上次查过、代码没变，会直接用上次的结果。')
         if (ui.force) lines.push('会全部重新查一遍，不用上次的结果。')
       }
       if (ui.aiLabel) lines.push(`用 ${ui.aiLabel} 来查。`)
@@ -281,7 +287,8 @@ function slipOf(report: Report): Slip {
     rows: [row('健康', s.health), ...LAYERS.map(l => row(LAYER_CN[l], s[l]))],
     stamp: total === null ? { top: '健康', value: String(s.health), word: s.health_grade, tone: tone(s.health) }
       : { top: '总分', value: String(total), word: total < PASS ? '不及格' : risky ? '有隐患' : total < 80 ? '及格' : '良好', tone: total < PASS ? 'err' : risky || total < 80 ? 'warn' : 'ok' },
-    missing: total === null ? '还没有总分。实现、防护、告警三项要深查过才有分数。' : undefined,
+    missing: total === null ? '还没有总分。实现、防护、告警三项要深查过才有分数。'
+      : s.coverage < 0.1 ? `只深查过 ${Math.max(1, Math.round(s.coverage * 100))}% 的代码，总分先当参考。` : undefined,
   }
 }
 
@@ -304,7 +311,7 @@ function nextOf(report: Report, sorted: Finding[], ui: UiState): Next {
   if (top) return { text: `先治「${brief(top.title)}」。${top.first_seen_by === 'customer' ? '这毛病一发作，客户比你先知道。' : '这条是高危，别拖。'}`, button: see(top) }
   if (high.length) {
     const file = high[0].file
-    return { text: `${baseName(file)} 查完以后改过，上次的高危问题还在不在，得重查才知道。`, button: free ? { label: '重查它', action: 'askRecheck', arg: file, primary: true } : undefined }
+    return { text: `${baseName(file)} 查完以后改过，上次的高危问题还在不在，得重查才知道。`, button: free ? { label: '重查它', action: 'askDeep', arg: file, primary: true } : undefined }
   }
   const raw = report.hotspots.find(path => !report.files.find(f => f.path === path)?.deep)
   if (raw) return { text: `先给 ${baseName(raw)} 做个深查。没查过的文件里数它最乱、改得最勤。`, button: free ? { label: '深查它', action: 'askDeep', arg: raw, primary: true } : undefined }
@@ -316,10 +323,19 @@ export function sortFindings(findings: Finding[]): Finding[] {
   return [...findings].sort((a, b) => SEV_ORDER[a.severity] - SEV_ORDER[b.severity] || a.file.localeCompare(b.file) || a.line - b.line)
 }
 
+const LONG_LIST = 10
+
+/** 同一个文件的排在一起；文件之间按最要紧的那条排。 */
+function byFile(findings: Finding[]): Finding[] {
+  const groups = new Map<string, Finding[]>()
+  for (const f of findings) groups.set(f.file, [...(groups.get(f.file) ?? []), f])
+  return [...groups.values()].flat()
+}
+
 export function buildSidebar(report: Report | null, ui: UiState, about?: About): SidebarModel {
   const hasResults = report !== null && RESULT_VIEWS.includes(ui.view)
-  // 「已忽略」和「体检范围」平时收着，点了才展开
-  const open = { gap: !ui.collapsed.gap, ign: ui.collapsed.ign === false, scope: ui.collapsed.scope === false }
+  // 「已忽略」「体检范围」和小毛病平时收着，点了才展开
+  const open = { gap: !ui.collapsed.gap, ign: ui.collapsed.ign === false, scope: ui.collapsed.scope === false, low: ui.collapsed.low === false }
   const facts: FileFacts = {
     kept: file => (report ? report.findings.filter(f => f.file === file).length : 0),
     recorded: file => !!report?.files.find(f => f.path === file)?.deep,
@@ -329,20 +345,32 @@ export function buildSidebar(report: Report | null, ui: UiState, about?: About):
     screen: report === null && ui.view === 'result' ? screenOf({ ...ui, view: 'empty' }) : screenOf(ui),
     panel: panelOf(ui, facts), docked: ui.view !== 'confirm',
     slip: ui.view === 'empty' || ui.view === 'scanning' ? blankSlip() : undefined,
-    tab: 'file', tabs: [], first: [], hot: [], findings: [], gaps: [], ignored: [], scope: null, git: null,
+    tab: 'file', tabs: [], first: [], hot: [], findings: [], low: [], changed: {}, gaps: [], ignored: [], scope: null, git: null,
   }
   if (!hasResults || report === null) return base
 
   const byPath = new Map(report.files.map(f => [f.path, f]))
+  const LOST = '原来那行代码找不到了，重查后才准'
   const row = (f: Finding): FindingRow => ({
+    file: f.file, spot: `第 ${f.line} 行${f.function && !['<module>', '(anonymous)'].includes(f.function) ? `，${f.function}` : ''}`, lost: f.status === 'recheck' ? LOST : '', next: '',
     fp: f.fingerprint, sev: sevText(f.severity), tone: SEV_TONE[f.severity] ?? 'dim', title: f.title, where: `${f.file}:${f.line}`,
     stale: f.status === 'stale' ? `已过期，代码改过了${shortCommit(byPath.get(f.file)?.deep?.commit)}`
-      : f.status === 'recheck' ? '原来那行代码找不到了，重查后才准'
+      : f.status === 'recheck' ? LOST
       : byPath.get(f.file)?.deep?.status === 'partial' ? '这个文件没查完' : '',
     on: ui.selected === f.fingerprint, how: f.how, who: whoText(f.first_seen_by), fix: f.fix, example: f.case.trim(),
   })
   const sorted = sortFindings(report.findings)
   const customer = (f: Finding) => f.first_seen_by === 'customer'
+  // 问题多时小毛病收起来；全是小毛病就没必要收
+  const isLow = (f: Finding) => sorted.length > LONG_LIST && f.severity === 'low' && sorted[0].severity !== 'low'
+  const part = (keep: (f: Finding) => boolean) => byFile(sorted.filter(keep)).map(row)
+  const first = part(f => !isLow(f) && customer(f)), rest = part(f => !isLow(f) && !customer(f)), low = part(isLow)
+  ;[...first, ...rest, ...low].forEach((r, i, all) => { r.next = all[i + 1]?.fp ?? '' })
+  const changed: SidebarModel['changed'] = {}
+  for (const f of report.files) {
+    if (f.deep?.status === 'stale') changed[f.path] = { text: '改过了，要重查', button: '重查' }
+    else if (f.deep?.status === 'partial') changed[f.path] = { text: '没查完', button: '接着查' }
+  }
 
   const hot: HotRow[] = report.hotspots.flatMap(path => {
     const f = byPath.get(path)
@@ -351,8 +379,8 @@ export function buildSidebar(report: Report | null, ui: UiState, about?: About):
     const status = !d ? '' : d.status === 'partial' ? '没查完' : d.status === 'stale' ? '已过期' : '已查'
     return [{ path, lines: fmt(f.lines), churn: f.churn === null ? null : String(f.churn), health: String(f.health), grade: f.grade, tone: tone(f.health),
       status, by: d ? backendName(d.backend) : '', button: !d ? '深查' : d.status === 'partial' ? '接着查' : '重查',
-      // 查过的文件再查，要的是「真的再查一遍」；代码没变时普通深查只会拿回上次的结果
-      action: d && d.status !== 'partial' ? 'askRecheck' : 'askDeep', why: (f.deductions ?? []).map(deductionText) }]
+      // 代码没变还要再查，要的是「真的再查一遍」；改过的只补查改过的部分，不重花额度
+      action: d && d.status === 'checked' ? 'askRecheck' : 'askDeep', why: (f.deductions ?? []).map(deductionText) }]
   })
 
   const gaps: GapRow[] = LAYERS.map(layer => {
@@ -371,9 +399,11 @@ export function buildSidebar(report: Report | null, ui: UiState, about?: About):
     next: nextOf(report, sorted, ui),
     tab: tabs.some(t => t.key === ui.tab) ? ui.tab! : sorted.length && ui.view !== 'confirm' ? 'find' : 'file',
     tabs,
-    first: sorted.filter(customer).map(row),
+    first,
     hot,
-    findings: sorted.filter(f => !customer(f)).map(row),
+    findings: rest,
+    low,
+    changed,
     findEmpty: sorted.length ? undefined : report.files.some(f => f.deep) ? 'clean' : 'unchecked',
     hotNote: !report.has_git ? '这个目录不是 git 仓库，看不到哪些文件常改，这里只按代码有多乱来排。'
       : report.shallow ? '这是浅克隆，提交历史不全，没有算修改次数，这里只按代码有多乱来排。' : undefined,

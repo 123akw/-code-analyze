@@ -7,12 +7,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from code_analyze.backend import Backend, BackendError
-from code_analyze.chunks import Chunk, make_chunks
+from code_analyze.chunks import Chunk, make_chunks, marks
 from code_analyze.config import Config
 from code_analyze.files import SourceFile, file_lines, write_json
 from code_analyze.gitio import git_output
 from code_analyze.knowledge import LAYER_CN, Item, checklist_version
-from code_analyze.metrics import measure_file
+from code_analyze.metrics import Func, measure_file
 from code_analyze.validate import FINDINGS_SCHEMA, SEVERITIES, Finding, dedupe, validate
 
 _TEMPLATE = Path(__file__).resolve().parent / "knowledge" / "prompt_deep.md"
@@ -79,36 +79,78 @@ def prompt_version() -> str:
         return ""
 
 
+def _key(parts: list) -> str:
+    return hashlib.sha256(json.dumps(parts, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def _shift(raw: list, by: int) -> list:
+    return [{**r, "line": r["line"] + by} if isinstance(r, dict) and type(r.get("line")) is int else r for r in raw] if by else raw
+
+
 class DeepStore:
     def __init__(self, state_dir: Path):
         self.state_dir = Path(state_dir)
         self.chunk_dir = self.state_dir / "cache" / "chunks"
+        self.cuts_dir = self.state_dir / "cache" / "cuts"
         self.state_file = self.state_dir / "state.json"
 
+    def _cuts_file(self, path: str) -> Path:
+        return self.cuts_dir / f"{_key([path])}.json"
+
+    def plan(self, sf: SourceFile, funcs: tuple[Func, ...], max_lines: int, force: bool = False) -> list[Chunk]:
+        """这个文件切成哪几块。上次查过的话，没变的块照上次的切法，好接着用上次的答案。"""
+        before: list[dict] = []
+        if not force:
+            try:
+                before = [{"size": int(m["size"]), "digest": str(m["digest"]), "first": str(m["first"]), "last": str(m["last"])}
+                          for m in json.loads(self._cuts_file(sf.path).read_text(encoding="utf-8"))]
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
+        return make_chunks(sf, funcs, max_lines, before)
+
+    def remember_plan(self, sf: SourceFile, chunks: list[Chunk]) -> None:
+        ensure_state_dir(self.state_dir)
+        self.cuts_dir.mkdir(parents=True, exist_ok=True)
+        write_json(self._cuts_file(sf.path), marks(chunks, file_lines(sf)))
+
     def chunk_key(self, chunk: Chunk, checklist_ver: str, backend_id: str, declarations: list[str]) -> str:
-        parts = [chunk.file, chunk.start, chunk.end, chunk.digest, checklist_ver, backend_id, sorted(declarations), prompt_version()]
-        return hashlib.sha256(json.dumps(parts, ensure_ascii=False).encode("utf-8")).hexdigest()
+        """认内容，不认行号：文件开头多一行，后面没变的代码不用重查。"""
+        return _key([chunk.file, chunk.digest, checklist_ver, backend_id, sorted(declarations), prompt_version()])
 
-    def read_chunk(self, key: str) -> list | None:
+    def old_chunk_key(self, chunk: Chunk, checklist_ver: str, backend_id: str, declarations: list[str]) -> str:
+        """0.1.6 和更早的版本连行号一起记。那时花额度查出来的答案接着用。"""
+        return _key([chunk.file, chunk.start, chunk.end, chunk.digest, checklist_ver, backend_id, sorted(declarations), prompt_version()])
+
+    def _read(self, key: str) -> dict | None:
         try:
-            raw = json.loads((self.chunk_dir / f"{key}.json").read_text(encoding="utf-8"))["raw"]
-        except (OSError, ValueError, KeyError, TypeError):
+            saved = json.loads((self.chunk_dir / f"{key}.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
             return None
-        return raw if isinstance(raw, list) else None
+        return saved if isinstance(saved, dict) and isinstance(saved.get("raw"), list) else None
 
-    def write_chunk(self, key: str, raw: list) -> None:
+    def read_chunk(self, chunk: Chunk, *ctx) -> list | None:
+        """上次对这段代码的回答；没有就是 None。代码挪了位置的，行号跟着挪。"""
+        saved = self._read(self.chunk_key(chunk, *ctx))
+        if saved is None:
+            saved = self._read(self.old_chunk_key(chunk, *ctx))
+            return None if saved is None else saved["raw"]
+        start = saved.get("start")
+        return _shift(saved["raw"], chunk.start - start) if type(start) is int else saved["raw"]
+
+    def write_chunk(self, chunk: Chunk, raw: list, *ctx) -> None:
         ensure_state_dir(self.state_dir)
         self.chunk_dir.mkdir(parents=True, exist_ok=True)
-        write_json(self.chunk_dir / f"{key}.json", {"raw": raw})
+        write_json(self.chunk_dir / f"{self.chunk_key(chunk, *ctx)}.json", {"raw": raw, "start": chunk.start})
 
-    def drop_chunk(self, key: str) -> None:
-        try:
-            (self.chunk_dir / f"{key}.json").unlink()
-        except OSError:
-            pass
+    def drop_chunk(self, chunk: Chunk, *ctx) -> None:
+        for key in (self.chunk_key(chunk, *ctx), self.old_chunk_key(chunk, *ctx)):
+            try:
+                (self.chunk_dir / f"{key}.json").unlink()
+            except OSError:
+                pass
 
     def cached_chunks(self, chunks: list[Chunk], checklist_ver: str, backend_id: str, declarations: list[str]) -> set[Chunk]:
-        return {c for c in chunks if self.read_chunk(self.chunk_key(c, checklist_ver, backend_id, declarations)) is not None}
+        return {c for c in chunks if self.read_chunk(c, checklist_ver, backend_id, declarations) is not None}
 
     def _read_state(self) -> dict[str, FileDeep] | None:
         """没有这个文件是 {}；有但读不懂是 None。"""
@@ -191,13 +233,15 @@ def run_deep(root: Path, targets: list[SourceFile], *, backend: Backend, items: 
     plan = []
     for sf in targets:
         funcs = measure_file(sf)
-        plan.append((sf, funcs, file_lines(sf), make_chunks(sf, funcs, cfg.chunk_max_lines)))
+        chunks = store.plan(sf, funcs, cfg.chunk_max_lines, force)
+        store.remember_plan(sf, chunks)
+        plan.append((sf, funcs, file_lines(sf), chunks))
     every = [c for _, _, _, chunks in plan for c in chunks]
-    keys = {id(c): store.chunk_key(c, version, backend.id, decls) for c in every}
+    ctx = (version, backend.id, decls)
     if force:           # 全部重查：先把旧答案扔掉。中途断了再接着查，只会用到这次新查的，不拿旧的充数，也不重花额度
-        for key in keys.values():
-            store.drop_chunk(key)
-    cached_now = sum(store.read_chunk(keys[id(c)]) is not None for c in every)
+        for c in every:
+            store.drop_chunk(c, *ctx)
+    cached_now = len(store.cached_chunks(every, *ctx))
     emit({"event": "start", "chunks": len(every), "cached": cached_now})
 
     commit, done, failures, halted = head_commit(root), 0, 0, False
@@ -207,7 +251,7 @@ def run_deep(root: Path, targets: list[SourceFile], *, backend: Backend, items: 
         for chunk in chunks:
             if not halted and should_stop is not None and should_stop():
                 halted = True
-            raw = store.read_chunk(keys[id(chunk)])
+            raw = store.read_chunk(chunk, *ctx)
             was_cached = raw is not None
             if halted and not was_cached:       # 停下以后不再问 AI；以前查过的照样算数
                 uncovered.append((chunk.start, chunk.end))
@@ -234,7 +278,7 @@ def run_deep(root: Path, targets: list[SourceFile], *, backend: Backend, items: 
                     if failures >= MAX_FAILURES_IN_A_ROW:
                         halted = True
                     continue
-                store.write_chunk(keys[id(chunk)], raw)
+                store.write_chunk(chunk, raw, *ctx)
             failures = 0
             kept, lost = validate(raw, chunk, lines, funcs, by_id)
             found += kept

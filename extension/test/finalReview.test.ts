@@ -115,11 +115,11 @@ describe('控制器', () => {
 })
 
 describe('结果文件里有、界面要显示出来的几样', () => {
-  it('a checked or stale file offers a forced recheck; an unchecked or half-checked one a normal deep', () => {
+  it('an unchanged file offers a forced recheck; a changed, unchecked or half-checked one a normal deep', () => {
     const out = html(partial(), { tab: 'file' })
     expect(out).toContain('data-action="askDeep" data-arg="web/server.py">接着查<')
     expect(out).toContain('data-action="askRecheck" data-arg="billing/batch.py">重查<')
-    expect(out).toContain('data-action="askRecheck" data-arg="notify/alerts.ts">重查<')
+    expect(out).toContain('data-action="askDeep" data-arg="notify/alerts.ts">重查<')
     expect(out).toContain('data-action="askDeep" data-arg="jobs/worker.py">深查<')
   })
   it('a stale finding says which commit it was checked at', () => {

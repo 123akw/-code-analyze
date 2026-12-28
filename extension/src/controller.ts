@@ -41,9 +41,9 @@ export interface EngineLike {
   lastError: string
 }
 
-const SECTIONS = ['scope', 'gap', 'ign']
+const SECTIONS = ['scope', 'gap', 'ign', 'low']
 const TABS: Tab[] = ['find', 'file', 'git']
-const CLOSED_AT_FIRST = ['ign', 'scope']          // 平时收着的栏
+const CLOSED_AT_FIRST = ['ign', 'scope', 'low']          // 平时收着的栏
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 
 export class Controller {
@@ -259,6 +259,7 @@ export class Controller {
     if (!f) return
     this.ui.selected = f.fingerprint
     this.ui.tab = 'find'
+    if (f.severity === 'low') this.ui.collapsed = { ...this.ui.collapsed, low: false }      // 收着的话选中了也看不见
     this.render()
     if (await this.host.openAt(f.file, this.host.liveLine(f.fingerprint, f.line))) this.host.showHover()
     else this.host.info('这个位置已经找不到了，重新体检后再看')

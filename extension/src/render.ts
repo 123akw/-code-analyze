@@ -59,32 +59,47 @@ function slip(s: Slip, about: string): string {
     + `${s.stamp ? stamp(s.stamp) : ''}</div>`
 }
 
-function findingRow(f: FindingRow): string {
+function findingRow(f: FindingRow, grouped = false): string {
   const part = (label: string, text: string) => (text ? `<dt>${label}</dt><dd>${esc(text)}</dd>` : '')
   return `<button class="row${f.on ? ' on' : ''}" data-action="${f.on ? 'fold' : 'pick'}" data-arg="${esc(f.fp)}" aria-expanded="${f.on}">`
     + `<span class="sev tone-${f.tone}">${esc(f.sev)}</span><span class="col"><span>${esc(f.title)}</span>`
-    + `<span class="meta"><span class="mono">${esc(f.where)}</span>${f.stale ? `<span>${esc(f.stale)}</span>` : ''}</span></span></button>`
+    + `<span class="meta"><span class="mono">${esc(grouped ? f.spot : f.where)}</span>${(grouped ? f.lost : f.stale) ? `<span>${esc(grouped ? f.lost : f.stale)}</span>` : ''}</span></span></button>`
     + (f.on ? `<div class="more" data-show="find:${esc(f.fp)}"><dl>${part('会怎么出事', f.how)}${part('谁会先发现', f.who)}${part('怎么改', f.fix)}${part('真实病例', f.example)}</dl>`
-      + `<div class="btns"><button class="sub" data-action="pick" data-arg="${esc(f.fp)}">跳到代码</button><button class="sub" data-action="ignore" data-arg="${esc(f.fp)}">不算问题，忽略</button></div></div>` : '')
+      + `<div class="btns"><button class="sub" data-action="pick" data-arg="${esc(f.fp)}">跳到代码</button>${f.next ? `<button class="sub" data-action="pick" data-arg="${esc(f.next)}">下一条</button>` : ''}<button class="sub" data-action="ignore" data-arg="${esc(f.fp)}">不算问题，忽略</button></div></div>` : '')
+}
+
+const fileName = (path: string) => {
+  const cut = path.lastIndexOf('/')
+  return `<button class="open" data-action="openFile" data-arg="${esc(path)}" title="打开这个文件"><b>${esc(path.slice(cut + 1))}</b> <span class="dim">${esc(path.slice(0, Math.max(0, cut)))}</span></button>`
 }
 
 function findTab(m: SidebarModel): string {
+  const offered = new Set<string>()          // 「重查」每个文件给一个就够
+  // 同一个文件有好几条时，文件名和「改过了」只在上面说一次
+  const list = (rows: FindingRow[]) => rows.map((f, i) => {
+    const grouped = rows[i - 1]?.file === f.file || rows[i + 1]?.file === f.file
+    if (!grouped || rows[i - 1]?.file === f.file) return findingRow(f, grouped)
+    const was = m.changed[f.file]
+    const again = was && !offered.has(f.file) && m.view !== 'deep' ? `<button class="sub" data-action="askDeep" data-arg="${esc(f.file)}">${esc(was.button)}</button>` : ''
+    offered.add(f.file)
+    return `<div class="grp"><div class="col">${fileName(f.file)}${was ? `<span class="dim">${esc(was.text)}</span>` : ''}</div>${again}</div>${findingRow(f, true)}`
+  }).join('')
   const empty = m.findEmpty === 'unchecked' ? p('还没有问题可看。深查过的文件，查出的问题会列在这里。', 'dim pad')
     : m.findEmpty === 'clean' ? p('深查过的文件里没发现清单上的问题。', 'dim pad') : ''
   const gap = m.gaps.length
     ? section('gap', m.open.gap, '缺的环节', '', '', `<div class="gaps">${m.gaps.map(g =>
         `<div class="gap"><span>${esc(g.layer)}</span><span class="dim">${g.count} 处</span><span>${esc(g.names)}</span></div>`).join('')}</div>`)
     : ''
-  return `${empty}${m.first.length ? `<h2 class="tone-err">客户会比你先发现</h2>${m.first.map(findingRow).join('')}` : ''}`
-    + `${m.findings.length ? `${m.first.length ? '<h2>其他问题</h2>' : '<h2>问题</h2>'}${m.findings.map(findingRow).join('')}` : ''}`
+  return `${empty}${m.first.length ? `<h2 class="tone-err">客户会比你先发现</h2>${list(m.first)}` : ''}`
+    + `${m.findings.length ? `${m.first.length ? '<h2>其他问题</h2>' : '<h2>问题</h2>'}${list(m.findings)}` : ''}`
+    + `${m.low.length ? section('low', m.open.low, '小毛病', '', `${m.low.length} 条，有空再收拾`, list(m.low)) : ''}`
     + `${m.findNote ? p(m.findNote, 'dim pad') : ''}${gap}`
 }
 
 function fileRow(h: HotRow): string {
-  const cut = h.path.lastIndexOf('/')
   const facts = [`${h.lines} 行`, h.churn === null ? '' : `90 天改 ${h.churn} 次`, h.status === '已过期' ? '改过了，要重查' : h.status === '已查' && h.by ? `${h.by} 查过` : h.status].filter(Boolean).join('，')
   return `<div class="file"><span class="mark tone-${h.tone}" title="健康分，${esc(h.grade)}">${esc(h.health)}</span><div class="col">`
-    + `<button class="open" data-action="openFile" data-arg="${esc(h.path)}" title="打开这个文件"><b>${esc(h.path.slice(cut + 1))}</b> <span class="dim">${esc(h.path.slice(0, Math.max(0, cut)))}</span></button>`
+    + fileName(h.path)
     + `<span class="dim">${esc(facts)}</span>`
     + `${h.why.length ? `<details class="why" data-keep="hot:${esc(h.path)}"><summary>${esc(h.grade)}，为什么是这个分</summary><ul>${h.why.map(w => `<li>${esc(w)}</li>`).join('')}</ul></details>` : ''}</div>`
     + `<button class="sub" data-action="${esc(h.action)}" data-arg="${esc(h.path)}">${esc(h.button)}</button></div>`
@@ -126,7 +141,7 @@ function results(m: SidebarModel): string {
         `<div class="hot"><div class="col"><span>${esc(i.title)}</span><span class="meta"><span class="mono">${esc(i.where)}</span></span>`
         + `<span class="dim">原因：${esc(i.reason)}</span></div><button class="sub" data-action="unignore" data-arg="${esc(i.fp)}">恢复</button></div>`).join('')}</div>`)
     : ''
-  const rules = `<details class="rules" data-keep="rules"><summary>这些分怎么算的</summary>${p('健康分看代码有多乱，体检就有。另外三项只算深查过的文件；哪一项还有高危问题没处理，就不会高于 59 分。')}</details>`
+  const rules = `<details class="rules" data-keep="rules"><summary>这些分怎么算的</summary>${p('健康分看代码有多乱，体检就有。另外三项只算深查过的文件；哪一项还有高危问题没处理，就不会高于 59 分。超过 1000 行的文件，按平均每千行有多少问题来扣。')}</details>`
   return `<div class="results">${order}${tabs}<div class="list">${body}</div>${scope}${ign}${rules}</div>`
 }
 

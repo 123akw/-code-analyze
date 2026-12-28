@@ -43,7 +43,7 @@ describe('医嘱：现在最该干什么', () => {
   })
   it('a serious problem in code that changed since: check again rather than trust the old answer', () => {
     const n = next(r => { r.findings = r.findings.filter(f => f.file === 'notify/alerts.ts') })
-    expect(n!.text).toContain('alerts.ts 查完以后改过'); expect(n!.button).toMatchObject({ action: 'askRecheck', arg: 'notify/alerts.ts' })
+    expect(n!.text).toContain('alerts.ts 查完以后改过'); expect(n!.button).toMatchObject({ action: 'askDeep', arg: 'notify/alerts.ts' })
   })
   it('nothing serious left: the worst file nobody has checked', () => {
     const n = next(r => { r.findings = r.findings.filter(f => f.severity === 'low' && f.status !== 'stale') })

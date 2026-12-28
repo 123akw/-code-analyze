@@ -11,17 +11,20 @@ from code_analyze.validate import Finding, locate_quote, needle_of
 DEDUCT = {"high": 30, "medium": 12, "low": 4}
 CAP = 59
 WEIGHTS = {"health": 0.4, "impl": 0.2, "guard": 0.2, "alert": 0.2}
+BIG_FILE = 1000                    # 超过这么多行的文件，按每千行扣多少来算
 LAYERS = ("impl", "guard", "alert")
 
 
-def file_layer_scores(findings: list[Finding]) -> dict[str, int]:
-    return {layer: max(0, 100 - sum(DEDUCT[f.severity] for f in findings if f.layer == layer)) for layer in LAYERS}
+def file_layer_scores(findings: list[Finding], lines: int) -> dict[str, int]:
+    """大文件的问题总数天然多，照原数扣很快就到 0，修好一半分数也不动。所以超过 1000 行的按每千行算。"""
+    share = max(1.0, lines / BIG_FILE)
+    return {layer: max(0, int(100 - sum(DEDUCT[f.severity] for f in findings if f.layer == layer) / share + 0.5)) for layer in LAYERS}
 
 
 def repo_layer_scores(checked: list[tuple[int, list[Finding]]], total_lines: int) -> dict:
     """checked：[(文件行数, 没被忽略的发现)]。大模型不参与，全是算术。"""
     out: dict = {"capped": []}
-    per_file = [(lines, file_layer_scores(findings)) for lines, findings in checked]
+    per_file = [(lines, file_layer_scores(findings, lines)) for lines, findings in checked]
     for layer in LAYERS:
         score = weighted([(scores[layer], lines) for lines, scores in per_file])
         if score is not None and any(f.layer == layer and f.severity == "high" for _, fs in checked for f in fs):

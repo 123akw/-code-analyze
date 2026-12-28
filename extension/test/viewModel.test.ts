@@ -61,7 +61,7 @@ describe('buildSidebar', () => {
   })
   it('sections remember what was collapsed', () => {
     const m = buildSidebar(mock, { view: 'result', collapsed: { gap: true } })
-    expect(m.open).toEqual({ gap: false, ign: false, scope: false })
+    expect(m.open).toEqual({ gap: false, ign: false, scope: false, low: false })
   })
   it('done note counts the findings of the file that was just checked', () => {
     const m = buildSidebar(mock, { view: 'result', note: 'done', deepTarget: 'billing/batch.py', collapsed: {} })
